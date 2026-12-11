@@ -132,6 +132,7 @@ const CONFIG = {
     aoStill: 5, aoMoving: 3,                // AO samples
     detailStill: 1.0, detailMoving: 2.2,    // epsilon multiplier (pixels); bigger = coarser, faster
     vignette: 0.28,
+    vegLipschitz: 0.5,        // safety multiplier on the vegetation distance (its noise steepens the DE)
     trapIters: 4,             // orbit-trap colouring uses only the first N iterations (bigger = finer, noisier colour)
   },
 
@@ -154,6 +155,22 @@ const LOOK_WARM = {
   aoScale: 0.18,                  // world size of the largest AO probe
   shadowDist: 2.5, shadowK: 10,   // soft shadow reach and hardness
   spec: 0.7,
+};
+
+/* Daylight for the outdoor preset: neutral-warm sun, strong blue sky fill, blue aerial haze. */
+const LOOK_DAY = {
+  sunDir: [0.5, 0.55, 0.65],
+  sunCol: [4.4, 3.9, 3.2],
+  skyCol: [0.2, 0.32, 0.6],       // sky fill
+  skyZen: [0.03, 0.13, 0.42],     // zenith colour of the sky dome
+  fogCol: [0.5, 0.62, 0.78],       // horizon haze (also the sky's horizon colour)
+  rimCol: [0.8, 0.9, 1.1],
+  fogDen: 0.055,                  // enough haze to hide sub-pixel fractal dust on the horizon
+  cool: 0.0,
+  exposure: 1.0,
+  aoScale: 0.2,
+  shadowDist: 4.0, shadowK: 10,
+  spec: 0.5,
 };
 
 const PRESETS = [
@@ -199,12 +216,13 @@ const PRESETS = [
     cam:    { radius: 0.002, spawn: [2.3252, 0.9467, 1.5507], yaw: 3.1416, pitch: 0 },
   },
   {
-    name: 'Pure Bulb',               // classic power-8 Mandelbulb, for comparison
-    params: { iters: 10, power: 8, scale: -1.8, fold: 1.0, blend: 1.0, angle: 0, pal: 0.1 },
-    fixed:  { minR2: 0.25, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 1.0, bulbIters: 24, julia: [0, 0, 0], juliaMix: 0,
-              cMul: 1.0, period: [0, 0, 0], rotAxis: [0, 1, 0], bail: 16, deOff: 0, fudge: 0.9, metalBias: 0.25 },
-    look:   Object.assign({}, LOOK_WARM, { fogCol: [0.16, 0.13, 0.1], fogDen: 0.05, aoScale: 0.12 }),
-    cam:    { radius: 0.003, spawn: [0, 0.15, 2.1], yaw: 0, pitch: -0.05 },
+    name: 'Hanging Gardens',         // outdoor: sprawling hybrid architecture over water, overgrown, under a cloudy blue sky
+    params: { iters: 12, power: 8, scale: -1.8, fold: 1.0, blend: 0.0, angle: 0, pal: 0.12 },
+    fixed:  { minR2: 0.25, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 2.0, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [2.0, 0, 2.0], rotAxis: [0, 1, 0], bail: 1000, deOff: 0, fudge: 0.85, metalBias: 0.0,
+              outdoor: true, waterY: -0.6, vegH: 0.05, vegFreq: 28, vegCover: 0.56, lift: 0.5, liftFreq: 0.75, towerH: 1.0, towerR: 0.5 },
+    look:   LOOK_DAY,
+    cam:    { radius: 0.004, spawn: [0.2809, 2.3145, -0.9532], yaw: 4.8, pitch: 0.0 },
   },
 ];
 
@@ -258,6 +276,11 @@ uniform float uDetail, uMaxDist;
 uniform vec3  uSunDir, uSunCol, uSkyCol, uFogCol, uRimCol;
 uniform float uFogDen, uAOScale, uShadowDist, uShadowK, uCool, uPal, uExposure, uVignette, uSpec, uMetalBias;
 
+// ---- outdoor world (preset 6): water plane, vegetation layer, sky with clouds + distant mountains ----
+uniform float uOutdoor, uWaterY, uVegH, uVegFreq, uVegCover, uLift, uLiftFreq, uTowerH, uTowerR;
+uniform vec3  uSkyZen;
+#define VEG_K ${CONFIG.render.vegLipschitz}
+
 vec4 gTrap;      // orbit trap of the last DE call: (min|x|, min|y|, min|z|, min r^2)
 
 /* ---------- Domain: mirrored tiling (continuous, 1-Lipschitz, endless) ---------- */
@@ -265,12 +288,52 @@ float mirrorTile(float x, float P) {
   return P > 0.0 ? abs(mod(x + P, 2.0 * P) - P) : x;
 }
 
+/* ---------- Value noise with an integer hash (identical results in JS: see hash3/vnoise) ---------- */
+float hash3(ivec3 c) {
+  uvec3 v = uvec3(c) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return float(v.x >> 8u) / 16777216.0;
+}
+float vnoise(vec3 x) {
+  vec3 i = floor(x), f = x - i;
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  ivec3 c = ivec3(i) + 4096;
+  float a = hash3(c),               b = hash3(c + ivec3(1, 0, 0));
+  float cc = hash3(c + ivec3(0, 1, 0)), d = hash3(c + ivec3(1, 1, 0));
+  float e = hash3(c + ivec3(0, 0, 1)), g = hash3(c + ivec3(1, 0, 1));
+  float h = hash3(c + ivec3(0, 1, 1)), k = hash3(c + ivec3(1, 1, 1));
+  return mix(mix(mix(a, b, u.x), mix(cc, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z);
+}
+/* Periodic 2D value noise (period N cells) for the outdoor height warp: periodic so camera wrapping stays exact */
+float hash2p(int x, int z, int N) { return hash3(ivec3(((x % N) + N) % N, ((z % N) + N) % N, 77)); }
+float vnoise2p(vec2 x, int N) {
+  vec2 i = floor(x), f = x - i;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  int ix = int(i.x), iz = int(i.y);
+  return mix(mix(hash2p(ix, iz, N), hash2p(ix + 1, iz, N), u.x), mix(hash2p(ix, iz + 1, N), hash2p(ix + 1, iz + 1, N), u.x), u.y);
+}
+float liftAt(vec2 xz) {   // terrain-like height offset of the architecture, in world units
+  int N = int(floor(4.0 * uPeriod.x * uLiftFreq + 0.5));
+  return uLift * (vnoise2p(xz * uLiftFreq, N) * 2.0 - 1.0);
+}
+
+/* Vegetation thickness at a (tiled) point: sparse clumps (low-frequency mask) with bushy bumps */
+float vegThick(vec3 q) {
+  float m = vnoise(q * (uVegFreq * 0.12));
+  float c = clamp((m - uVegCover) * 3.0, 0.0, 1.0);
+  if (c <= 0.0) return 0.0;
+  float b = 0.6 * vnoise(q * uVegFreq) + 0.4 * vnoise(q * (uVegFreq * 2.3));
+  return uVegH * c * (0.15 + 0.85 * b * b);
+}
+
 /* ---------- Hybrid distance estimator ----------
    Per iteration:  architecture step  = rotate, box fold, KIFS abs+sort fold (weighted), sphere fold, scale, +c
                    nature step        = Mandelbulb triplex power, radius-normalised by R0, +c
    blend 0..0.5 fades bulb steps into odd iterations (0.5 = strict alternation),
    blend 0.5..1 fades them into even iterations too (1 = pure bulb).                */
-float DE(vec3 p0) {
+float DEarch(vec3 p0) {
   vec3 p = vec3(mirrorTile(p0.x, uPeriod.x), mirrorTile(p0.y, uPeriod.y), mirrorTile(p0.z, uPeriod.z));
   vec3 z = p;
   vec3 c = mix(p * uCMul, uJulia, uJuliaMix);
@@ -325,6 +388,105 @@ float DE(vec3 p0) {
   float dBox  = (r - uDEOff) / abs(dr);
   float dBulb = 0.5 * log(max(r, 1e-12)) * r / abs(dr);
   return mix(dBox, dBulb, uBlend) * uFudge;
+}
+
+/* Full scene DE: architecture, plus (outdoor only) a vegetation coat grown on upward faces and a water plane.
+   Vegetation = the architecture shifted up and inflated by a noise thickness, so it only sits on tops. */
+int gMat;   // 0 architecture, 1 vegetation, 2 water
+float gK;   // how conservative the returned distance is (warps scale it down); the hit test compensates
+
+/* Towers: in some cells of a (periodic) grid the architecture is stretched vertically around a point,
+   so the fractal itself grows into spires. Returns the stretch s >= 1 and its radial slope. */
+float towerStretch(vec2 xz, out float dsdr) {
+  float P = uPeriod.x;
+  ivec2 cell = ivec2(floor(xz / P));
+  int cx = ((cell.x % 4) + 4) % 4, cz = ((cell.y % 4) + 4) % 4;
+  float hA = hash3(ivec3(cx, cz, 91));
+  float hx = hash3(ivec3(cx, cz, 92)), hz = hash3(ivec3(cx, cz, 93));
+  vec2 c = (vec2(cell) + 0.5 + (vec2(hx, hz) - 0.5) * 0.3) * P;
+  float A = uTowerH * clamp((hA - 0.68) / 0.32, 0.0, 1.0) * (0.6 + 0.4 * hx);   // about a third of cells get a spire
+  vec2 dd = abs(xz - c);
+  float r = max(dd.x, dd.y);                         // square footprint
+  float x = clamp((uTowerR - r) / (0.8 * uTowerR), 0.0, 1.0);   // flat core, steep sides
+  dsdr = A * 6.0 * x * (1.0 - x) / (0.8 * uTowerR);
+  return 1.0 + A * x * x * (3.0 - 2.0 * x);
+}
+
+float DE(vec3 p) {
+  float yw = p.y;
+  float lk = 1.0;
+  gK = 1.0;
+  if (uOutdoor > 0.5) {
+    // Everything lies below this height: above it the plane distance is a cheap, exact-enough bound
+    float ceilY = 2.4 * (1.0 + uTowerH) + uLift + uVegH;
+    if (yw > ceilY + 0.05) { gMat = 0; gTrap = vec4(1.0); return yw - ceilY; }
+    if (uLift > 0.0) {                               // undulating skyline: shift the slab with smooth noise
+      p.y -= liftAt(p.xz);
+      lk = 1.0 / (1.0 + 3.0 * uLift * uLiftFreq);
+    }
+    if (uTowerH > 0.0) {                             // spires: vertical stretch around tower centres
+      float dsdr;
+      float st = towerStretch(p.xz, dsdr);
+      lk /= 1.0 + abs(p.y) * dsdr / (st * st);
+      p.y /= st;
+    }
+  }
+  float d = DEarch(p) * lk;
+  gMat = 0;
+  gK = lk;
+  if (uOutdoor > 0.5) {
+    if (uVegH > 0.0) {
+      vec3 q = vec3(mirrorTile(p.x, uPeriod.x), p.y, mirrorTile(p.z, uPeriod.z));
+      float th = vegThick(q);
+      if (th > 1e-5) {
+        vec4 tr = gTrap;
+        float dv = (DEarch(p - vec3(0.0, 0.6 * th, 0.0)) * lk - 0.5 * th) * VEG_K;
+        gTrap = tr;
+        if (dv < d) { d = dv; gMat = 1; gK = lk * VEG_K; }
+      }
+    }
+    float dw = yw - uWaterY;                         // water is flat in world space
+    if (dw < d) { d = dw; gMat = 2; gK = 1.0; }
+  }
+  return d;
+}
+
+/* ---------- Sky: gradient, drifting clouds, sun, and a ring of distant jagged mountains ---------- */
+float fbmClouds(vec2 uv) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * vnoise(vec3(uv, 0.5 + float(i) * 7.0)); uv *= 2.03; a *= 0.5; }
+  s += a * 0.5;
+  return s;
+}
+vec3 skyColor(vec3 rd) {
+  float y = rd.y;
+  vec3 hor = uFogCol;
+  vec3 col = mix(hor, uSkyZen, pow(clamp(y, 0.0, 1.0), 0.45));
+  if (y > 0.0) {
+    vec2 uv = rd.xz / (y + 0.22) * 0.75 + vec2(uTime * 0.006, uTime * 0.003);   // flatter projection: no aliasing at the horizon
+    float c = fbmClouds(uv);
+    float cov = smoothstep(0.42, 0.7, c);
+    float dens = smoothstep(0.45, 0.95, c);                       // thick cores are darker underneath
+    float lit = clamp((c - fbmClouds(uv + uSunDir.xz * 0.08)) * 4.0 + 0.55, 0.0, 1.0);   // brighter toward the sun
+    vec3 cloud = mix(vec3(0.16, 0.2, 0.3), vec3(1.0, 0.98, 0.95) * 1.7, clamp(lit * (1.0 - 0.55 * dens), 0.0, 1.0));
+    col = mix(col, cloud, cov * smoothstep(0.0, 0.12, y));
+  }
+  float sd = max(dot(rd, uSunDir), 0.0);
+  col += uSunCol * (pow(sd, 900.0) * 3.0 + pow(sd, 12.0) * 0.05);
+  // distant mountains (background only, not geometry)
+  float az = atan(rd.z, rd.x);
+  vec3 ca = vec3(cos(az), sin(az), 0.0) * 2.2;
+  float h = 0.0, a = 0.5, f = 1.0;
+  for (int i = 0; i < 5; i++) { h += a * (1.0 - abs(2.0 * vnoise(ca * f + 11.0) - 1.0)); f *= 2.1; a *= 0.5; }
+  h = 0.01 + 0.2 * h * h;
+  if (y < h) {
+    float rock = vnoise(vec3(ca.xy * 14.0, y * 90.0)) * 0.6 + vnoise(vec3(ca.xy * 40.0, y * 260.0)) * 0.4;
+    float facet = smoothstep(0.35, 0.75, rock);
+    vec3 mc = mix(vec3(0.16, 0.19, 0.25), vec3(0.62, 0.66, 0.74), facet);
+    mc = mix(mc, hor, 0.35 + 0.4 * (1.0 - clamp(y / max(h, 1e-3), 0.0, 1.0)));   // aerial haze toward the base
+    col = mix(col, mc, smoothstep(h, h - 0.004, y));
+  }
+  return col;
 }
 
 /* ---------- helpers ---------- */
@@ -418,11 +580,15 @@ void main() {
     d = DE(ro + rd * t);
     eps = max(pix * t * uDetail, 1e-6);
     steps = i;
-    if (d < eps) { hit = true; break; }
+    // gK: warped DEs under-report distance, so nearby we compensate (no mid-air hits); far away we let the
+    // full epsilon fatten sub-pixel fractal dust into solid shapes instead of noisy speckle.
+    if (d < eps * mix(gK, 1.0, smoothstep(4.0, 20.0, t))) { hit = true; break; }
     t += d * (i == 0 ? (0.75 + 0.25 * dither) : 1.0);
     if (t > uMaxDist) break;
   }
-  if (!hit && t < uMaxDist) hit = true;   // ran out of steps inside a crevice: treat as surface
+  // ran out of steps: indoors that's a crevice (treat as surface); outdoors only if we were actually close
+  if (!hit && t < uMaxDist) hit = uOutdoor < 0.5 || d < eps * 16.0;
+  if (!hit && uOutdoor > 0.5 && rd.y < 0.0) { t = (uWaterY - ro.y) / rd.y; hit = true; }  // far water
 
   float sunAmt = pow(max(dot(rd, uSunDir), 0.0), 4.0);
   vec3 fogC = uFogCol * (0.8 + 0.3 * rd.y) + uSunCol * sunAmt * 0.16;   // warm in-scatter toward the key light
@@ -432,12 +598,38 @@ void main() {
     vec3 p = ro + rd * t;
     DE(p);
     vec4 trap = gTrap;
+    int mat = gMat;
+    if (mat == 2) {
+      // ---- water: sky reflection (environment lookup, no reflection ray) + architecture shadows ----
+      vec2 w = p.xz * 9.0 + uTime * 0.35;
+      vec3 wn = normalize(vec3(0.035 * (sin(w.x) + 0.6 * sin(w.y * 1.7 + w.x * 0.6)), 1.0,
+                               0.035 * (cos(w.y) + 0.6 * cos(w.x * 1.3 - w.y * 0.8))));
+      vec3 rr = reflect(rd, wn); rr.y = abs(rr.y);
+      float fre = 0.02 + 0.98 * pow(1.0 - max(dot(wn, -rd), 0.0), 5.0);
+      float shw = softShadow(p + vec3(0.0, 1e-3, 0.0), uSunDir, 2e-3, uShadowDist);
+      float aow = calcAO(p, vec3(0.0, 1.0, 0.0));
+      vec3 deep = vec3(0.015, 0.04, 0.05) + uSkyCol * 0.05 + uSunCol * 0.01 * shw;
+      col = mix(deep, skyColor(rr) * mix(0.45, 1.0, shw) * mix(0.6, 1.0, aow), fre);
+      col += uSunCol * pow(max(dot(rr, uSunDir), 0.0), 400.0) * 3.0 * shw;
+      float fog = 1.0 - exp(-t * uFogDen);
+      col = mix(col, fogC, fog);
+    } else {
     vec3 n = calcNormal(p, max(eps * 0.5, 1e-6));
     vec3 alb; float metal, rough;
     getMaterial(trap, alb, metal, rough);
+    float wrap = 0.0;
+    if (mat == 1) {
+      // ---- vegetation: varied greens, a few flower specks, soft wrapped light ----
+      vec3 q = vec3(mirrorTile(p.x, uPeriod.x), p.y, mirrorTile(p.z, uPeriod.z));
+      float v1 = vnoise(q * uVegFreq * 0.45), v2 = vnoise(q * uVegFreq * 3.1);
+      alb = mix(vec3(0.035, 0.09, 0.02), vec3(0.16, 0.26, 0.05), v1);
+      alb = mix(alb, vec3(0.30, 0.34, 0.08), smoothstep(0.6, 0.9, v2) * 0.5);
+      alb = mix(alb, vec3(0.85, 0.76, 0.36), smoothstep(0.86, 0.93, vnoise(q * uVegFreq * 5.3)) * 0.8);
+      metal = 0.0; rough = 0.95; wrap = 0.35;
+    }
 
     float ao  = calcAO(p, n);
-    float dif = max(dot(n, uSunDir), 0.0);
+    float dif = clamp((dot(n, uSunDir) + wrap) / (1.0 + wrap), 0.0, 1.0);
     float sh  = dif > 0.0 ? softShadow(p + n * eps * 3.0, uSunDir, max(eps * 4.0, 1e-4), uShadowDist) : 0.0;
     float sky = 0.5 + 0.5 * n.y;
     float bnc = clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
@@ -462,11 +654,12 @@ void main() {
 
     float fog = 1.0 - exp(-t * uFogDen);
     col = mix(col, fogC, fog);
+    }
   } else {
-    col = fogC;
+    col = uOutdoor > 0.5 ? skyColor(rd) : fogC;
   }
   // a little atmospheric glow from near-misses (scale cue in deep halls)
-  col += fogC * (float(steps) / float(uMaxSteps)) * 0.12;
+  col += fogC * (float(steps) / float(uMaxSteps)) * 0.12 * (1.0 - 0.8 * uOutdoor);
 
   col *= uExposure;
   col = aces(col);
@@ -483,7 +676,7 @@ void main() {
 // Shader-parameter object shared by GPU uniforms and CPU DE (plain numbers for speed)
 const SP = {
   iters: 12, power: 8, scale: -1.6, fold: 1, blend: 0, minR2: 0.25, fixR2: 1, kifs: 0,
-  kx: 0, ky: 0, kz: 0, r0: 2, bulbIters: 6, kzFold: 0, deOff: 0, jx: 0, jy: 0, jz: 0, juliaMix: 0, cMul: 1, bail: 1000, fudge: 0.85,
+  kx: 0, ky: 0, kz: 0, r0: 2, bulbIters: 6, kzFold: 0, deOff: 0, outdoor: 0, waterY: -10, vegH: 0, vegFreq: 30, vegCover: 0.5, lift: 0, liftFreq: 0.5, towerH: 0, towerR: 0.5, jx: 0, jy: 0, jz: 0, juliaMix: 0, cMul: 1, bail: 1000, fudge: 0.85,
   px: 0, py: 0, pz: 0,
   rot: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),  // row-major
 };
@@ -492,7 +685,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 function glslMod(x, y) { return x - y * Math.floor(x / y); }
 function mirrorTile(x, P) { return P > 0 ? Math.abs(glslMod(x + P, 2 * P) - P) : x; }
 
-function deJS(x0, y0, z0) {
+function deArchJS(x0, y0, z0) {
   const S = SP, m = S.rot;
   const px = mirrorTile(x0, S.px), py = mirrorTile(y0, S.py), pz = mirrorTile(z0, S.pz);
   let zx = px, zy = py, zz = pz;
@@ -560,6 +753,90 @@ function deJS(x0, y0, z0) {
   return (dBox + (dBulb - dBox) * S.blend) * S.fudge;
 }
 
+/* Integer hash + value noise: bit-identical to the GLSL versions */
+function hash3(x, y, z) {
+  let vx = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+  let vy = (Math.imul(y, 1664525) + 1013904223) >>> 0;
+  let vz = (Math.imul(z, 1664525) + 1013904223) >>> 0;
+  vx = (vx + Math.imul(vy, vz)) >>> 0; vy = (vy + Math.imul(vz, vx)) >>> 0; vz = (vz + Math.imul(vx, vy)) >>> 0;
+  vx = (vx ^ (vx >>> 16)) >>> 0; vy = (vy ^ (vy >>> 16)) >>> 0; vz = (vz ^ (vz >>> 16)) >>> 0;
+  vx = (vx + Math.imul(vy, vz)) >>> 0; vy = (vy + Math.imul(vz, vx)) >>> 0; vz = (vz + Math.imul(vx, vy)) >>> 0;
+  return (vx >>> 8) / 16777216;
+}
+function vnoise(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+  const cx = ix + 4096, cy = iy + 4096, cz = iz + 4096;
+  const a = hash3(cx, cy, cz), b = hash3(cx + 1, cy, cz), c = hash3(cx, cy + 1, cz), d = hash3(cx + 1, cy + 1, cz);
+  const e = hash3(cx, cy, cz + 1), g = hash3(cx + 1, cy, cz + 1), h = hash3(cx, cy + 1, cz + 1), k = hash3(cx + 1, cy + 1, cz + 1);
+  const m = (p, q, t) => p + (q - p) * t;
+  return m(m(m(a, b, ux), m(c, d, ux), uy), m(m(e, g, ux), m(h, k, ux), uy), uz);
+}
+function vegThick(qx, qy, qz) {
+  const F = SP.vegFreq;
+  const m = vnoise(qx * F * 0.12, qy * F * 0.12, qz * F * 0.12);
+  const c = clamp((m - SP.vegCover) * 3, 0, 1);
+  if (c <= 0) return 0;
+  const b = 0.6 * vnoise(qx * F, qy * F, qz * F) + 0.4 * vnoise(qx * F * 2.3, qy * F * 2.3, qz * F * 2.3);
+  return SP.vegH * c * (0.15 + 0.85 * b * b);
+}
+
+function hash2p(x, z, N) { return hash3((((x % N) + N) % N), (((z % N) + N) % N), 77); }
+function vnoise2p(x, z, N) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2p(ix, iz, N), b = hash2p(ix + 1, iz, N), c = hash2p(ix, iz + 1, N), d = hash2p(ix + 1, iz + 1, N);
+  const ab = a + (b - a) * ux, cd = c + (d - c) * ux;
+  return ab + (cd - ab) * uz;
+}
+function liftAt(x, z) {
+  const N = Math.floor(4 * SP.px * SP.liftFreq + 0.5);
+  return SP.lift * (vnoise2p(x * SP.liftFreq, z * SP.liftFreq, N) * 2 - 1);
+}
+
+function towerStretch(x, z, out) {
+  const P = SP.px;
+  const gx = Math.floor(x / P), gz = Math.floor(z / P);
+  const cx = ((gx % 4) + 4) % 4, cz = ((gz % 4) + 4) % 4;
+  const hA = hash3(cx, cz, 91), hx = hash3(cx, cz, 92), hz = hash3(cx, cz, 93);
+  const ccx = (gx + 0.5 + (hx - 0.5) * 0.3) * P, ccz = (gz + 0.5 + (hz - 0.5) * 0.3) * P;
+  const A = SP.towerH * clamp((hA - 0.68) / 0.32, 0, 1) * (0.6 + 0.4 * hx);
+  const r = Math.max(Math.abs(x - ccx), Math.abs(z - ccz));
+  const t = clamp((SP.towerR - r) / (0.8 * SP.towerR), 0, 1);
+  out.dsdr = A * 6 * t * (1 - t) / (0.8 * SP.towerR);
+  return 1 + A * t * t * (3 - 2 * t);
+}
+const _ts = { dsdr: 0 };
+
+/* Full scene DE (mirror of DE() in the shader) */
+function deJS(x, yw, z) {
+  let y = yw, lk = 1;
+  if (SP.outdoor) {
+    const ceilY = 2.4 * (1 + SP.towerH) + SP.lift + SP.vegH;
+    if (yw > ceilY + 0.05) return yw - ceilY;
+    if (SP.lift > 0) { y -= liftAt(x, z); lk = 1 / (1 + 3 * SP.lift * SP.liftFreq); }
+    if (SP.towerH > 0) {
+      const st = towerStretch(x, z, _ts);
+      lk /= 1 + Math.abs(y) * _ts.dsdr / (st * st);
+      y /= st;
+    }
+  }
+  let d = deArchJS(x, y, z) * lk;
+  if (SP.outdoor) {
+    if (SP.vegH > 0) {
+      const th = vegThick(mirrorTile(x, SP.px), y, mirrorTile(z, SP.pz));
+      if (th > 1e-5) {
+        const dv = (deArchJS(x, y - 0.6 * th, z) * lk - 0.5 * th) * CONFIG.render.vegLipschitz;
+        if (dv < d) d = dv;
+      }
+    }
+    const dw = yw - SP.waterY;
+    if (dw < d) d = dw;
+  }
+  return d;
+}
+
 // Collision DE: shader DE times an extra safety factor
 function deSafe(x, y, z) { return deJS(x, y, z) * CONFIG.collision.safety; }
 
@@ -608,6 +885,7 @@ const UNIFORMS = ['uRes', 'uCamPos', 'uCam', 'uTanHalf', 'uTime',
   'uIters', 'uBulbIters', 'uKZFold', 'uDEOff', 'uPower', 'uScale', 'uFold', 'uBlend', 'uMinR2', 'uFixR2', 'uKifs', 'uR0', 'uJuliaMix', 'uCMul', 'uBail', 'uFudge',
   'uKOff', 'uJulia', 'uPeriod', 'uRot',
   'uMaxSteps', 'uShadowSteps', 'uAOSteps', 'uDetail', 'uMaxDist',
+  'uOutdoor', 'uWaterY', 'uVegH', 'uVegFreq', 'uVegCover', 'uLift', 'uLiftFreq', 'uTowerH', 'uTowerR', 'uSkyZen',
   'uSunDir', 'uSunCol', 'uSkyCol', 'uFogCol', 'uRimCol',
   'uFogDen', 'uAOScale', 'uShadowDist', 'uShadowK', 'uCool', 'uPal', 'uExposure', 'uVignette', 'uSpec', 'uMetalBias'];
 
@@ -864,7 +1142,8 @@ function syncParams() {
   SP.power = params.power; SP.scale = params.scale; SP.fold = params.fold; SP.blend = params.blend;
   SP.minR2 = f.minR2; SP.fixR2 = f.fixR2; SP.kifs = f.kifs;
   SP.kx = f.kOff[0]; SP.ky = f.kOff[1]; SP.kz = f.kOff[2];
-  SP.r0 = f.r0; SP.bulbIters = f.bulbIters; SP.kzFold = f.kzFold || 0; SP.deOff = f.deOff || 0; SP.jx = f.julia[0]; SP.jy = f.julia[1]; SP.jz = f.julia[2]; SP.juliaMix = f.juliaMix;
+  SP.r0 = f.r0; SP.bulbIters = f.bulbIters; SP.kzFold = f.kzFold || 0; SP.deOff = f.deOff || 0;
+  SP.outdoor = f.outdoor ? 1 : 0; SP.waterY = f.waterY ?? -10; SP.vegH = f.vegH || 0; SP.vegFreq = f.vegFreq || 30; SP.vegCover = f.vegCover ?? 0.5; SP.lift = f.lift || 0; SP.liftFreq = f.liftFreq || 0.5; SP.towerH = f.towerH || 0; SP.towerR = f.towerR || 0.5; SP.jx = f.julia[0]; SP.jy = f.julia[1]; SP.jz = f.julia[2]; SP.juliaMix = f.juliaMix;
   SP.cMul = f.cMul; SP.bail = f.bail; SP.fudge = f.fudge;
   SP.px = f.period[0]; SP.py = f.period[1]; SP.pz = f.period[2];
   SP.rot.set(axisAngle(f.rotAxis[0], f.rotAxis[1], f.rotAxis[2], params.angle));
@@ -1116,6 +1395,11 @@ function setUniforms(time) {
   gl.uniform1f(U.uFogDen, L.fogDen); gl.uniform1f(U.uAOScale, L.aoScale);
   gl.uniform1f(U.uShadowDist, L.shadowDist); gl.uniform1f(U.uShadowK, L.shadowK);
   gl.uniform1f(U.uCool, L.cool); gl.uniform1f(U.uPal, params.pal); gl.uniform1f(U.uExposure, L.exposure);
+  gl.uniform1f(U.uOutdoor, SP.outdoor); gl.uniform1f(U.uWaterY, SP.waterY); gl.uniform1f(U.uVegH, SP.vegH);
+  gl.uniform1f(U.uVegFreq, SP.vegFreq); gl.uniform1f(U.uVegCover, SP.vegCover);
+  gl.uniform1f(U.uLift, SP.lift); gl.uniform1f(U.uLiftFreq, SP.liftFreq);
+  gl.uniform1f(U.uTowerH, SP.towerH); gl.uniform1f(U.uTowerR, SP.towerR);
+  gl.uniform3fv(U.uSkyZen, L.skyZen || [0.1, 0.25, 0.6]);
   gl.uniform1f(U.uVignette, Rc.vignette); gl.uniform1f(U.uSpec, L.spec); gl.uniform1f(U.uMetalBias, preset.fixed.metalBias);
 }
 
