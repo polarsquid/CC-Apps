@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fractal Cathedral: Hybrid Fractal Fly-Through</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: "Helvetica Neue", "Segoe UI", system-ui, sans-serif; color: #efe6d6; user-select: none; }
+  #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+  .panel { background: rgba(14, 11, 8, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+           border: 1px solid rgba(220, 190, 140, 0.18); border-radius: 6px; }
+  #hud { position: fixed; top: 16px; left: 16px; padding: 10px 14px; font-size: 12px; line-height: 1.65;
+         letter-spacing: 0.04em; min-width: 210px; transition: opacity 0.8s ease; pointer-events: none; }
+  #hud .title { font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase; color: #d8b57a; margin-bottom: 4px; }
+  #hud .row { display: flex; justify-content: space-between; gap: 18px; }
+  #hud .k { color: rgba(239, 230, 214, 0.55); }
+  #hud .active { color: #f3d9a4; }
+  #help { position: fixed; bottom: 16px; left: 16px; padding: 12px 16px; font-size: 11.5px; line-height: 1.7;
+          letter-spacing: 0.03em; pointer-events: none; transition: opacity 0.4s ease; }
+  #help b, #start b { color: #e8c88e; font-weight: 600; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+           background: radial-gradient(ellipse at center, rgba(20,14,8,0.55) 0%, rgba(0,0,0,0.85) 100%); cursor: pointer; }
+  #start .card { padding: 34px 44px; max-width: 560px; text-align: center; }
+  #start h1 { margin: 0 0 4px; font-weight: 300; font-size: 30px; letter-spacing: 0.32em; text-transform: uppercase; color: #ecd3a0; }
+  #start .sub { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(239,230,214,0.6); margin-bottom: 22px; }
+  #start .grid { display: grid; grid-template-columns: auto auto; gap: 4px 22px; text-align: left; font-size: 12.5px;
+                 line-height: 1.55; margin: 0 auto 24px; width: fit-content; }
+  #start .go { font-size: 13px; letter-spacing: 0.3em; text-transform: uppercase; color: #f3d9a4; animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 0.55; } 50% { opacity: 1; } }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+         font-size: 15px; line-height: 1.6; padding: 40px; background: #0b0907; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+  #dot { position: fixed; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%;
+         background: rgba(255, 235, 200, 0.45); pointer-events: none; display: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="dot"></div>
+<div id="fade"></div>
+
+<div id="hud" class="panel">
+  <div class="title" id="hudPreset">Cathedral</div>
+  <div class="row"><span class="k" id="hudParamName">Iterations</span><span class="active" id="hudParamVal">12</span></div>
+  <div class="row"><span class="k">FPS</span><span id="hudFps">--</span></div>
+  <div class="row"><span class="k">Render scale</span><span id="hudScale">--</span></div>
+  <div class="row"><span class="k">Speed</span><span id="hudSpeed">--</span></div>
+</div>
+
+<div id="help" class="panel" style="opacity:0">
+  <b>WASD</b> move &nbsp; <b>E / Space</b> up &nbsp; <b>Q</b> down &nbsp; <b>Shift</b> boost ×4<br>
+  <b>1</b> iterations &nbsp; <b>2</b> bulb power &nbsp; <b>3</b> box scale / fold limit (press again)<br>
+  <b>4</b> hybrid blend &nbsp; <b>5</b> fold rotation &nbsp; <b>6</b> palette &nbsp; · &nbsp; <b>Wheel</b> adjust, <b>Shift+Wheel</b> fine<br>
+  <b>Right click</b> next preset &nbsp; <b>Middle click</b> reset parameters &nbsp; <b>R</b> reset camera<br>
+  <b>[ ]</b> render scale &nbsp; <b>0</b> auto scale &nbsp; <b>I</b> invert Y &nbsp; <b>H</b> hide/show this &nbsp; <b>Esc</b> release mouse
+</div>
+
+<div id="start">
+  <div class="card panel">
+    <h1>Fractal Cathedral</h1>
+    <div class="sub">architecture grown by nature</div>
+    <div class="grid">
+      <span><b>Mouse</b></span><span>look around</span>
+      <span><b>W A S D</b></span><span>glide · <b>Shift</b> boost ×4</span>
+      <span><b>E / Space · Q</b></span><span>rise · descend</span>
+      <span><b>1 – 6</b> + <b>Wheel</b></span><span>pick a parameter, then scroll (Shift = fine)</span>
+      <span><b>Right click</b></span><span>next preset (6 in total)</span>
+      <span><b>Middle click</b></span><span>reset the preset's parameters</span>
+      <span><b>R · H · [ ] · I</b></span><span>reset camera · help · resolution · invert Y</span>
+      <span><b>Esc</b></span><span>release the mouse</span>
+    </div>
+    <div class="go" id="goText">Click to enter</div>
+  </div>
+</div>
+
+<div id="msg"></div>
+
+<script>
+'use strict';
+/* =====================================================================================
+   FRACTAL CATHEDRAL: single-file WebGL2 hybrid-fractal fly-through
+   -------------------------------------------------------------------------------------
+   Sections:
+     1. CONFIG + PRESETS  (every tunable value lives here)
+     2. GLSL: distance estimator, lighting/materials, tone mapping
+     3. JS distance estimator (an exact mirror of the GLSL one, used for collision)
+     4. WebGL setup, resize, context loss
+     5. Camera + collision (sub-stepping, sliding, push-out, open-space search)
+     6. Input
+     7. HUD
+     8. Main loop + adaptive resolution
+   ===================================================================================== */
+
+/* =====================================================================================
+   1. CONFIG + PRESETS
+   ===================================================================================== */
+const CONFIG = {
+  fovDeg: 72,                 // vertical field of view
+  mouseSensitivity: 0.0021,   // radians per mouse pixel
+  invertY: false,
+  pitchLimit: 1.53,           // radians (~88°)
+
+  move: {
+    speedPerDE: 1.6,          // speed (units/s) = distance-to-surface × this, i.e. slow near walls, fast in the open
+    minSpeedRadii: 1.5,       // minimum speed, in camera radii per second
+    maxSpeed: 3.0,            // units/s before boost
+    boost: 4.0,               // Shift multiplier
+    accel: 3.5,               // higher = snappier, lower = more glide (1/s)
+    maxSubsteps: 32,          // collision sub-steps per frame
+  },
+
+  collision: {
+    safety: 0.75,             // extra multiplier on the CPU DE (hybrid DEs can overestimate)
+    contactBand: 0.35,        // within radius*(1+band) of a surface we start sliding
+    creep: 0.06,              // tangential creep allowed at contact, in radii (keeps sliding alive)
+    pushRate: 14,             // smooth push-out speed (1/s) when a parameter change brings walls closer
+    hardInside: 0.35,         // clearance below radius*this = "inside": instant rescue
+    stuckTime: 0.3,           // seconds allowed to stay closer than the radius before a hard rescue
+    searchRings: 14,          // open-space search: number of expanding shells
+    searchDirs: 64,           // directions per shell
+  },
+
+  render: {
+    startScale: 0.6,          // initial internal resolution scale
+    minScale: 0.25, maxScale: 1.0,
+    maxDPR: 2.0,              // cap devicePixelRatio for very high-DPI screens
+    targetFps: 60,
+    adaptive: true,
+    stepsStill: 200, stepsMoving: 110,      // max raymarch steps
+    shadowStill: 40, shadowMoving: 18,      // soft-shadow steps
+    aoStill: 5, aoMoving: 3,                // AO samples
+    detailStill: 1.0, detailMoving: 2.2,    // epsilon multiplier (pixels); bigger = coarser, faster
+    vignette: 0.28,
+    trapIters: 4,             // orbit-trap colouring uses only the first N iterations (bigger = finer, noisier colour)
+  },
+
+  hud: { fadeAfter: 3.5 },    // seconds without a change before the HUD fades
+};
+
+/* Rotation axis for parameter 5 (fold rotation) is per preset. Angles are in degrees.
+   Adjustable parameters (keys 1–6): iters, power, scale/fold, blend, angle, pal.
+   Everything else is fixed per preset (still editable here). */
+/* Shared "Hal Tenny" lighting: warm low key light, dim cool sky fill, warm haze. Presets override fields. */
+const LOOK_WARM = {
+  sunDir: [0.55, 0.62, 0.4],      // direction TO the key light
+  sunCol: [5.2, 3.6, 2.0],        // warm key
+  skyCol: [0.12, 0.16, 0.24],     // cool fill
+  fogCol: [0.5, 0.38, 0.24],      // warm atmospheric haze
+  rimCol: [0.8, 0.85, 1.0],
+  fogDen: 0.05,                  // per world unit
+  cool: 0.0,                      // 1 = Crystal palette
+  exposure: 1.3,
+  aoScale: 0.18,                  // world size of the largest AO probe
+  shadowDist: 2.5, shadowK: 10,   // soft shadow reach and hardness
+  spec: 0.7,
+};
+
+const PRESETS = [
+  {
+    name: 'Cathedral',               // Mandelbox interior: vaulted halls, tracery, stone + brass
+    params: { iters: 12, power: 8, scale: -1.8, fold: 1.0, blend: 0.0, angle: 0, pal: 0.0 },
+    fixed:  { minR2: 0.25, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 2.0, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [2.0, 2.0, 2.0], rotAxis: [0, 1, 0], bail: 1000, deOff: 0, fudge: 0.85, metalBias: 0.0 },
+    look:   LOOK_WARM,
+    cam:    { radius: 0.002, spawn: [1.673, 0.1253, 1.6841], yaw: 1.5708, pitch: -0.2 },
+  },
+  {
+    name: 'Overgrown Atrium',        // Mandelbox + bulb steps in the early iterations: architecture overgrown with coral
+    params: { iters: 12, power: 6, scale: -1.7, fold: 1.0, blend: 0.25, angle: 0, pal: 0.3 },
+    fixed:  { minR2: 0.25, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 1.2, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [2.1, 2.1, 2.1], rotAxis: [0, 1, 0], bail: 1000, deOff: 0, fudge: 0.7, metalBias: 0.0 },
+    look:   Object.assign({}, LOOK_WARM, { fogCol: [0.44, 0.40, 0.26], skyCol: [0.13, 0.19, 0.19], rimCol: [0.7, 0.9, 0.75] }),
+    cam:    { radius: 0.002, spawn: [1.9405, 1.8243, 1.4192], yaw: 4.7124, pitch: 0.2 },
+  },
+  {
+    name: 'Brass Machine',           // denser Mandelbox (scale -2.1), metal-heavy palette
+    params: { iters: 14, power: 8, scale: -2.1, fold: 1.0, blend: 0.0, angle: 0, pal: 0.6 },
+    fixed:  { minR2: 0.2, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 2.0, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [2.0, 2.0, 2.0], rotAxis: [0, 1, 0], bail: 1000, deOff: 0, fudge: 0.85, metalBias: 0.75 },
+    look:   Object.assign({}, LOOK_WARM, { fogCol: [0.42, 0.28, 0.15], spec: 1.0, shadowK: 12 }),
+    cam:    { radius: 0.002, spawn: [1.1358, 1.2546, 1.6747], yaw: 4.7124, pitch: -0.2 },
+  },
+  {
+    name: 'Infinite Colonnade',      // Menger KIFS lattice: endless arcades and pillars; try key 5 for twisted vaults
+    params: { iters: 8, power: 8, scale: 3.0, fold: 4.0, blend: 0.0, angle: 0, pal: 0.15 },
+    fixed:  { minR2: 1.0, fixR2: 1.0, kifs: 1.0, kOff: [0.6667, 0.6667, 0], kzFold: 0.3333, r0: 2.0, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 0.0, period: [1, 1, 1], rotAxis: [0, 0, 1], bail: 16, deOff: 1.0, fudge: 0.9, metalBias: 0.0 },
+    look:   Object.assign({}, LOOK_WARM, { sunDir: [0.45, 0.8, -0.4], fogDen: 0.07, aoScale: 0.12 }),
+    cam:    { radius: 0.003, spawn: [0.3253, 0.087, 0.2793], yaw: 1.5708, pitch: -0.08 },
+  },
+  {
+    name: 'Crystal Hall',            // box + KIFS folds without sphere fold: faceted, kaleidoscopic, cool (Mirror Dimension nod)
+    params: { iters: 12, power: 8, scale: 2.4, fold: 1.0, blend: 0.0, angle: 18, pal: 0.0 },
+    fixed:  { minR2: 1.0, fixR2: 1.0, kifs: 1.0, kOff: [0.4, 0.2, 0.1], kzFold: 0, r0: 2.0, bulbIters: 6, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [2.4, 2.4, 2.4], rotAxis: [0.3, 1, 0.2], bail: 1000, deOff: 0, fudge: 0.8, metalBias: 0.3 },
+    look:   Object.assign({}, LOOK_WARM, { skyCol: [0.16, 0.22, 0.34], fogCol: [0.26, 0.28, 0.32], rimCol: [0.7, 0.85, 1.25],
+                                           cool: 1.0, spec: 1.0, shadowK: 14, exposure: 0.85 }),
+    cam:    { radius: 0.002, spawn: [2.3252, 0.9467, 1.5507], yaw: 3.1416, pitch: 0 },
+  },
+  {
+    name: 'Pure Bulb',               // classic power-8 Mandelbulb, for comparison
+    params: { iters: 10, power: 8, scale: -1.8, fold: 1.0, blend: 1.0, angle: 0, pal: 0.1 },
+    fixed:  { minR2: 0.25, fixR2: 1.0, kifs: 0.0, kOff: [0, 0, 0], kzFold: 0, r0: 1.0, bulbIters: 24, julia: [0, 0, 0], juliaMix: 0,
+              cMul: 1.0, period: [0, 0, 0], rotAxis: [0, 1, 0], bail: 16, deOff: 0, fudge: 0.9, metalBias: 0.25 },
+    look:   Object.assign({}, LOOK_WARM, { fogCol: [0.16, 0.13, 0.1], fogDen: 0.05, aoScale: 0.12 }),
+    cam:    { radius: 0.003, spawn: [0, 0.15, 2.1], yaw: 0, pitch: -0.05 },
+  },
+];
+
+/* Parameters adjustable with keys 1–6 + mouse wheel. Key 3 cycles box scale <-> fold limit. */
+const PARAMS = [
+  { id: 'iters', key: 1, name: 'Iterations',    min: 3,    max: 24,  step: 1,    fine: 1,     fmt: v => v.toFixed(0) },
+  { id: 'power', key: 2, name: 'Bulb power',    min: 2,    max: 16,  step: 0.25, fine: 0.02,  fmt: v => v.toFixed(2) },
+  { id: 'scale', key: 3, name: 'Box scale',     min: -3.5, max: 3.5, step: 0.02, fine: 0.002, fmt: v => v.toFixed(3) },
+  { id: 'fold',  key: 3, name: 'Fold limit',    min: 0.3,  max: 4.0, step: 0.01, fine: 0.001, fmt: v => v.toFixed(3) },
+  { id: 'blend', key: 4, name: 'Hybrid blend',  min: 0,    max: 1,   step: 0.02, fine: 0.002, fmt: v => v.toFixed(3) + (v < 0.01 ? '  cathedral' : v > 0.99 ? '  bulb' : '') },
+  { id: 'angle', key: 5, name: 'Fold rotation', min: -180, max: 180, step: 1,    fine: 0.1,   fmt: v => v.toFixed(1) + '°', wrap: true },
+  { id: 'pal',   key: 6, name: 'Palette shift', min: 0,    max: 1,   step: 0.02, fine: 0.002, fmt: v => v.toFixed(3), wrap: true },
+];
+
+const MAX_ITERS = 24;   // compile-time loop bound in GLSL; must be >= PARAMS iters max
+
+/* =====================================================================================
+   2. GLSL
+   ===================================================================================== */
+const VERT_SRC = `#version 300 es
+in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const FRAG_SRC = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 outColor;
+
+#define MAX_ITERS ${MAX_ITERS}
+#define TRAP_ITERS ${CONFIG.render.trapIters}
+
+uniform vec2  uRes;
+uniform vec3  uCamPos;
+uniform mat3  uCam;            // columns: right, up, forward
+uniform float uTanHalf;
+uniform float uTime;
+
+// ---- fractal parameters (mirrored exactly in JS: see deJS) ----
+uniform int   uIters;
+uniform float uPower, uScale, uFold, uBlend, uMinR2, uFixR2, uKifs, uR0, uJuliaMix, uCMul, uBail, uFudge;
+uniform int   uBulbIters;
+uniform float uKZFold, uDEOff;  // Menger-style conditional z fold (0 = off); DE offset for IFS-type presets     // nature steps only happen in the first N iterations (late ones stay crisp)
+uniform vec3  uKOff, uJulia, uPeriod;
+uniform mat3  uRot;
+
+// ---- quality ----
+uniform int   uMaxSteps, uShadowSteps, uAOSteps;
+uniform float uDetail, uMaxDist;
+
+// ---- look ----
+uniform vec3  uSunDir, uSunCol, uSkyCol, uFogCol, uRimCol;
+uniform float uFogDen, uAOScale, uShadowDist, uShadowK, uCool, uPal, uExposure, uVignette, uSpec, uMetalBias;
+
+vec4 gTrap;      // orbit trap of the last DE call: (min|x|, min|y|, min|z|, min r^2)
+
+/* ---------- Domain: mirrored tiling (continuous, 1-Lipschitz, endless) ---------- */
+float mirrorTile(float x, float P) {
+  return P > 0.0 ? abs(mod(x + P, 2.0 * P) - P) : x;
+}
+
+/* ---------- Hybrid distance estimator ----------
+   Per iteration:  architecture step  = rotate, box fold, KIFS abs+sort fold (weighted), sphere fold, scale, +c
+                   nature step        = Mandelbulb triplex power, radius-normalised by R0, +c
+   blend 0..0.5 fades bulb steps into odd iterations (0.5 = strict alternation),
+   blend 0.5..1 fades them into even iterations too (1 = pure bulb).                */
+float DE(vec3 p0) {
+  vec3 p = vec3(mirrorTile(p0.x, uPeriod.x), mirrorTile(p0.y, uPeriod.y), mirrorTile(p0.z, uPeriod.z));
+  vec3 z = p;
+  vec3 c = mix(p * uCMul, uJulia, uJuliaMix);
+  float dr = 1.0;
+  float r2 = dot(z, z);
+  vec4 trap = vec4(1e10);
+  float wOdd  = clamp(uBlend * 2.0, 0.0, 1.0);
+  float wEven = clamp(uBlend * 2.0 - 1.0, 0.0, 1.0);
+  for (int i = 0; i < MAX_ITERS; i++) {
+    if (i >= uIters) break;
+    float w = (i < uBulbIters) ? (((i & 1) == 1) ? wOdd : wEven) : 0.0;
+    vec3 za = z;
+    float dra = dr;
+    if (w < 1.0) {                                   // ---- architecture
+      za = uRot * z;
+      za = clamp(za, -uFold, uFold) * 2.0 - za;      // box fold
+      if (uKifs > 0.0) {                             // KIFS mirror + sort fold
+        vec3 q = abs(za);
+        if (q.x < q.y) q.xy = q.yx;
+        if (q.x < q.z) q.xz = q.zx;
+        if (q.y < q.z) q.yz = q.zy;
+        q -= uKOff;
+        if (uKZFold > 0.0) q.z = uKZFold - abs(q.z - uKZFold);   // Menger cross cut (continuous form)
+        za = mix(za, q, uKifs);
+      }
+      float rr = dot(za, za);                        // sphere fold
+      float f = clamp(uFixR2 / max(rr, 1e-12), 1.0, uFixR2 / uMinR2);
+      za *= f;
+      dra = dr * f;
+      za = za * uScale + c;
+      dra = dra * abs(uScale) + 1.0;
+    }
+    if (w > 0.0) {                                   // ---- nature (Mandelbulb)
+      float r = length(z);
+      float rn = max(r / uR0, 1e-12);
+      float th = acos(clamp(z.z / max(r, 1e-12), -1.0, 1.0)) * uPower;
+      float ph = atan(z.y, z.x) * uPower;
+      float zr = uR0 * pow(rn, uPower);
+      vec3 zb = zr * vec3(sin(th) * cos(ph), sin(th) * sin(ph), cos(th)) + c;
+      float drb = uPower * pow(rn, uPower - 1.0) * dr + 1.0;
+      za = mix(za, zb, w);
+      dra = mix(dra, drb, w);
+    }
+    z = za;
+    dr = dra;
+    r2 = dot(z, z);
+    if (i < TRAP_ITERS) trap = min(trap, vec4(abs(z), r2));   // early iterations only: readable, large-scale colour
+    if (r2 > uBail) break;
+  }
+  gTrap = trap;
+  float r = sqrt(r2);
+  float dBox  = (r - uDEOff) / abs(dr);
+  float dBulb = 0.5 * log(max(r, 1e-12)) * r / abs(dr);
+  return mix(dBox, dBulb, uBlend) * uFudge;
+}
+
+/* ---------- helpers ---------- */
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 calcNormal(vec3 p, float h) {
+  const vec2 k = vec2(1.0, -1.0);
+  return normalize(k.xyy * DE(p + k.xyy * h) + k.yyx * DE(p + k.yyx * h) +
+                   k.yxy * DE(p + k.yxy * h) + k.xxx * DE(p + k.xxx * h));
+}
+
+// Multi-scale ambient occlusion: small to large probes along the normal
+float calcAO(vec3 p, vec3 n) {
+  float occ = 0.0, wsum = 0.0, w = 1.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uAOSteps) break;
+    float h = uAOScale * (0.04 + 0.96 * pow(float(i) / 4.0, 1.6));
+    float d = DE(p + n * h);
+    occ += w * clamp((h - d) / h, 0.0, 1.0);
+    wsum += w;
+    w *= 0.72;
+  }
+  return clamp(1.0 - occ / max(wsum, 1e-4) * 1.15, 0.0, 1.0);
+}
+
+float softShadow(vec3 ro, vec3 rd, float tmin, float tmax) {
+  float res = 1.0, t = tmin;
+  for (int i = 0; i < 64; i++) {
+    if (i >= uShadowSteps) break;
+    float h = DE(ro + rd * t);
+    res = min(res, uShadowK * h / t);
+    t += clamp(h, tmin, tmax / 10.0);
+    if (res < 0.003 || t > tmax) break;
+  }
+  res = clamp(res, 0.0, 1.0);
+  return res * res * (3.0 - 2.0 * res);
+}
+
+/* ---------- Materials: orbit traps -> restrained palette (linear RGB) ---------- */
+const vec3 IVORY  = vec3(0.74, 0.60, 0.42);
+const vec3 MARBLE = vec3(0.64, 0.57, 0.48);
+const vec3 STONE  = vec3(0.38, 0.27, 0.17);
+const vec3 BRONZE = vec3(0.46, 0.25, 0.11);
+const vec3 BRASS  = vec3(0.90, 0.63, 0.27);
+const vec3 VERDI  = vec3(0.16, 0.34, 0.28);
+const vec3 STEEL  = vec3(0.55, 0.66, 0.80);
+const vec3 ICE    = vec3(0.78, 0.86, 0.95);
+
+void getMaterial(vec4 trap, out vec3 alb, out float metal, out float rough) {
+  float a = fract(sqrt(trap.w) * 0.35 + uPal);                        // broad, slow banding through the structure
+  float band = 0.5 + 0.5 * cos(6.2831853 * a);                        // smooth, cyclic (no hard stripes)
+  float e = clamp(min(min(trap.x, trap.y), trap.z) * 2.0, 0.0, 1.0);  // closeness to fold planes = ornament
+  vec3 stone = mix(mix(IVORY, MARBLE, smoothstep(0.2, 0.6, band)), STONE, smoothstep(0.55, 1.0, band));
+  vec3 met = mix(BRONZE, BRASS, 0.5 + 0.5 * cos(6.2831853 * (a * 2.0 + 0.15)));
+  float m = clamp(smoothstep(0.38, 0.12, e) + uMetalBias * smoothstep(0.35, 0.75, 0.5 + 0.5 * cos(6.2831853 * a * 3.0)), 0.0, 1.0);
+  float verd = smoothstep(0.78, 0.98, 0.5 + 0.5 * cos(6.2831853 * (a * 1.5 + 0.4))) * 0.7 * (1.0 - 0.7 * uMetalBias);
+  met = mix(met, VERDI, verd);
+  alb = mix(stone, met, m);
+  metal = m * (1.0 - verd * 0.85);
+  rough = mix(0.82, 0.36, metal);
+  // Crystal accent (Mirror Dimension nod): cool faceted steel/ice against warm brass
+  if (uCool > 0.0) {
+    vec3 cool = mix(ICE, STEEL, band);
+    float keepWarm = smoothstep(0.6, 0.9, 0.5 + 0.5 * cos(6.2831853 * (a * 2.0 + 0.1)));
+    alb = mix(alb, mix(cool, BRASS, keepWarm), uCool);
+    metal = mix(metal, mix(0.5, 1.0, keepWarm), uCool);
+    rough = mix(rough, 0.28, uCool);
+  }
+}
+
+/* ---------- Tone mapping ---------- */
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy * 2.0 - uRes) / uRes.y;
+  vec3 ro = uCamPos;
+  vec3 rd = normalize(uCam * vec3(uv * uTanHalf, 1.0));
+  float pix = 2.0 * uTanHalf / uRes.y;     // radians per pixel
+  float dither = hash12(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0);
+
+  // ---- raymarch with distance-adaptive epsilon ----
+  float t = 0.0, d = 1.0, eps = 1e-6;
+  bool hit = false;
+  int steps = 0;
+  for (int i = 0; i < 400; i++) {
+    if (i >= uMaxSteps) break;
+    d = DE(ro + rd * t);
+    eps = max(pix * t * uDetail, 1e-6);
+    steps = i;
+    if (d < eps) { hit = true; break; }
+    t += d * (i == 0 ? (0.75 + 0.25 * dither) : 1.0);
+    if (t > uMaxDist) break;
+  }
+  if (!hit && t < uMaxDist) hit = true;   // ran out of steps inside a crevice: treat as surface
+
+  float sunAmt = pow(max(dot(rd, uSunDir), 0.0), 4.0);
+  vec3 fogC = uFogCol * (0.8 + 0.3 * rd.y) + uSunCol * sunAmt * 0.16;   // warm in-scatter toward the key light
+
+  vec3 col;
+  if (hit) {
+    vec3 p = ro + rd * t;
+    DE(p);
+    vec4 trap = gTrap;
+    vec3 n = calcNormal(p, max(eps * 0.5, 1e-6));
+    vec3 alb; float metal, rough;
+    getMaterial(trap, alb, metal, rough);
+
+    float ao  = calcAO(p, n);
+    float dif = max(dot(n, uSunDir), 0.0);
+    float sh  = dif > 0.0 ? softShadow(p + n * eps * 3.0, uSunDir, max(eps * 4.0, 1e-4), uShadowDist) : 0.0;
+    float sky = 0.5 + 0.5 * n.y;
+    float bnc = clamp(0.5 - 0.5 * n.y, 0.0, 1.0);
+    vec3  hv  = normalize(uSunDir - rd);
+    float ndh = max(dot(n, hv), 0.0);
+    float nv  = max(dot(n, -rd), 0.0);
+    float gloss = mix(18.0, 110.0, 1.0 - rough);
+    float spe = pow(ndh, gloss) * (gloss + 8.0) / 64.0;
+    float fre = pow(1.0 - nv, 5.0);
+
+    vec3 diffC = alb * (1.0 - metal);
+    vec3 specC = mix(vec3(0.04), alb, metal);
+    specC = specC + (1.0 - specC) * fre * 0.5;
+
+    col  = diffC * uSunCol * dif * sh;                                  // warm key light
+    col += diffC * uSkyCol * sky * ao * 0.9;                            // cool sky fill
+    col += diffC * uFogCol * bnc * ao * 0.45;                           // warm bounce
+    col += specC * uSunCol * spe * dif * sh * uSpec;                    // modest highlights
+    col += specC * mix(uSkyCol, uFogCol, 0.5) * ao * (0.35 + 0.65 * metal) * 0.8; // ambient for metals
+    col += uRimCol * pow(1.0 - nv, 3.0) * ao * 0.12 * (0.4 + 0.6 * sky); // subtle rim
+    col *= mix(0.4, 1.0, ao);
+
+    float fog = 1.0 - exp(-t * uFogDen);
+    col = mix(col, fogC, fog);
+  } else {
+    col = fogC;
+  }
+  // a little atmospheric glow from near-misses (scale cue in deep halls)
+  col += fogC * (float(steps) / float(uMaxSteps)) * 0.12;
+
+  col *= uExposure;
+  col = aces(col);
+  col = pow(col, vec3(1.0 / 2.2));
+  vec2 q = gl_FragCoord.xy / uRes;
+  col *= mix(1.0, pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.25), uVignette * 2.0);
+  col += (dither - 0.5) / 255.0;
+  outColor = vec4(col, 1.0);
+}`;
+
+/* =====================================================================================
+   3. JS DISTANCE ESTIMATOR: line-by-line mirror of DE() in the shader
+   ===================================================================================== */
+// Shader-parameter object shared by GPU uniforms and CPU DE (plain numbers for speed)
+const SP = {
+  iters: 12, power: 8, scale: -1.6, fold: 1, blend: 0, minR2: 0.25, fixR2: 1, kifs: 0,
+  kx: 0, ky: 0, kz: 0, r0: 2, bulbIters: 6, kzFold: 0, deOff: 0, jx: 0, jy: 0, jz: 0, juliaMix: 0, cMul: 1, bail: 1000, fudge: 0.85,
+  px: 0, py: 0, pz: 0,
+  rot: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),  // row-major
+};
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+function glslMod(x, y) { return x - y * Math.floor(x / y); }
+function mirrorTile(x, P) { return P > 0 ? Math.abs(glslMod(x + P, 2 * P) - P) : x; }
+
+function deJS(x0, y0, z0) {
+  const S = SP, m = S.rot;
+  const px = mirrorTile(x0, S.px), py = mirrorTile(y0, S.py), pz = mirrorTile(z0, S.pz);
+  let zx = px, zy = py, zz = pz;
+  const jm = S.juliaMix;
+  const cx = px * S.cMul * (1 - jm) + S.jx * jm;
+  const cy = py * S.cMul * (1 - jm) + S.jy * jm;
+  const cz = pz * S.cMul * (1 - jm) + S.jz * jm;
+  let dr = 1;
+  let r2 = zx * zx + zy * zy + zz * zz;
+  const wOdd = clamp(S.blend * 2, 0, 1), wEven = clamp(S.blend * 2 - 1, 0, 1);
+  const F = S.fold, sc = S.scale, asc = Math.abs(sc), kifs = S.kifs, n = S.power;
+  const maxF = S.fixR2 / S.minR2;
+  for (let i = 0; i < MAX_ITERS; i++) {
+    if (i >= S.iters) break;
+    const w = i < S.bulbIters ? ((i & 1) === 1 ? wOdd : wEven) : 0;
+    let ax = zx, ay = zy, az = zz, adr = dr;
+    if (w < 1) {
+      // rotate
+      let x = m[0] * zx + m[1] * zy + m[2] * zz;
+      let y = m[3] * zx + m[4] * zy + m[5] * zz;
+      let z = m[6] * zx + m[7] * zy + m[8] * zz;
+      // box fold
+      x = clamp(x, -F, F) * 2 - x;
+      y = clamp(y, -F, F) * 2 - y;
+      z = clamp(z, -F, F) * 2 - z;
+      // KIFS abs + sort fold
+      if (kifs > 0) {
+        let qx = Math.abs(x), qy = Math.abs(y), qz = Math.abs(z), tmp;
+        if (qx < qy) { tmp = qx; qx = qy; qy = tmp; }
+        if (qx < qz) { tmp = qx; qx = qz; qz = tmp; }
+        if (qy < qz) { tmp = qy; qy = qz; qz = tmp; }
+        qx -= S.kx; qy -= S.ky; qz -= S.kz;
+        if (S.kzFold > 0) qz = S.kzFold - Math.abs(qz - S.kzFold);
+        x += (qx - x) * kifs; y += (qy - y) * kifs; z += (qz - z) * kifs;
+      }
+      // sphere fold
+      const rr = x * x + y * y + z * z;
+      const f = clamp(S.fixR2 / Math.max(rr, 1e-12), 1, maxF);
+      x *= f; y *= f; z *= f;
+      adr = dr * f;
+      ax = x * sc + cx; ay = y * sc + cy; az = z * sc + cz;
+      adr = adr * asc + 1;
+    }
+    if (w > 0) {
+      const r = Math.sqrt(zx * zx + zy * zy + zz * zz);
+      const rn = Math.max(r / S.r0, 1e-12);
+      const th = Math.acos(clamp(zz / Math.max(r, 1e-12), -1, 1)) * n;
+      const ph = Math.atan2(zy, zx) * n;
+      const zr = S.r0 * Math.pow(rn, n);
+      const st = Math.sin(th);
+      const bx = zr * st * Math.cos(ph) + cx;
+      const by = zr * st * Math.sin(ph) + cy;
+      const bz = zr * Math.cos(th) + cz;
+      const drb = n * Math.pow(rn, n - 1) * dr + 1;
+      ax += (bx - ax) * w; ay += (by - ay) * w; az += (bz - az) * w;
+      adr += (drb - adr) * w;
+    }
+    zx = ax; zy = ay; zz = az; dr = adr;
+    r2 = zx * zx + zy * zy + zz * zz;
+    if (r2 > S.bail) break;
+  }
+  const r = Math.sqrt(r2);
+  const dBox = (r - S.deOff) / Math.abs(dr);
+  const dBulb = 0.5 * Math.log(Math.max(r, 1e-12)) * r / Math.abs(dr);
+  return (dBox + (dBulb - dBox) * S.blend) * S.fudge;
+}
+
+// Collision DE: shader DE times an extra safety factor
+function deSafe(x, y, z) { return deJS(x, y, z) * CONFIG.collision.safety; }
+
+// Tetrahedral gradient of deSafe (normalised). Returns [nx, ny, nz, ok]
+function deGrad(x, y, z, h) {
+  const a = deSafe(x + h, y - h, z - h), b = deSafe(x - h, y - h, z + h);
+  const c = deSafe(x - h, y + h, z - h), d = deSafe(x + h, y + h, z + h);
+  const gx = a - b - c + d, gy = -a - b + c + d, gz = -a + b - c + d;
+  const L = Math.hypot(gx, gy, gz);
+  if (!(L > 1e-14)) return [0, 1, 0, false];
+  return [gx / L, gy / L, gz / L, true];
+}
+
+/* Build a rotation matrix (row-major) from an axis and an angle in degrees: Rodrigues */
+function axisAngle(ax, ay, az, deg) {
+  const L = Math.hypot(ax, ay, az) || 1;
+  const x = ax / L, y = ay / L, z = az / L, a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), t = 1 - c;
+  return [t * x * x + c, t * x * y - s * z, t * x * z + s * y,
+          t * x * y + s * z, t * y * y + c, t * y * z - s * x,
+          t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+}
+
+/* =====================================================================================
+   4. WEBGL SETUP
+   ===================================================================================== */
+const canvas = document.getElementById('view');
+const msgEl = document.getElementById('msg');
+let gl = null, prog = null, U = {}, vao = null, glReady = false;
+
+function showMessage(html) { msgEl.innerHTML = html; msgEl.style.display = 'flex'; }
+function hideMessage() { msgEl.style.display = 'none'; }
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+    const log = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error('Shader compile error:\n' + log);
+  }
+  return s;
+}
+
+const UNIFORMS = ['uRes', 'uCamPos', 'uCam', 'uTanHalf', 'uTime',
+  'uIters', 'uBulbIters', 'uKZFold', 'uDEOff', 'uPower', 'uScale', 'uFold', 'uBlend', 'uMinR2', 'uFixR2', 'uKifs', 'uR0', 'uJuliaMix', 'uCMul', 'uBail', 'uFudge',
+  'uKOff', 'uJulia', 'uPeriod', 'uRot',
+  'uMaxSteps', 'uShadowSteps', 'uAOSteps', 'uDetail', 'uMaxDist',
+  'uSunDir', 'uSunCol', 'uSkyCol', 'uFogCol', 'uRimCol',
+  'uFogDen', 'uAOScale', 'uShadowDist', 'uShadowK', 'uCool', 'uPal', 'uExposure', 'uVignette', 'uSpec', 'uMetalBias'];
+
+function initGL() {
+  gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, alpha: false,
+                                     preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    showMessage('<div><b style="color:#e8c88e">WebGL2 is not available.</b><br>This experience needs a WebGL2-capable browser ' +
+      '(a current Chrome, Edge, Firefox or Safari) with hardware acceleration enabled.</div>');
+    return false;
+  }
+  const vs = compile(gl.VERTEX_SHADER, VERT_SRC);
+  const fs = compile(gl.FRAGMENT_SHADER, FRAG_SRC);
+  prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.bindAttribLocation(prog, 0, 'aPos');
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error('Link error: ' + gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  U = {};
+  for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
+  vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);  // one big triangle
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  glReady = true;
+  lastSize = '';
+  return true;
+}
+
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  glReady = false;
+  showMessage('<div>Graphics context lost. Trying to restore…</div>');
+}, false);
+canvas.addEventListener('webglcontextrestored', () => {
+  try { initGL(); hideMessage(); } catch (err) { showMessage('<div>Could not restore WebGL: ' + err.message + '</div>'); }
+}, false);
+
+// ---- Resolution / resize handling ----
+const res = { scale: CONFIG.render.startScale, auto: CONFIG.render.adaptive, w: 1, h: 1 };
+let lastSize = '';
+function updateCanvasSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.render.maxDPR);
+  const w = Math.max(16, Math.round(canvas.clientWidth * dpr * res.scale));
+  const h = Math.max(16, Math.round(canvas.clientHeight * dpr * res.scale));
+  const key = w + 'x' + h;
+  if (key !== lastSize) {
+    canvas.width = w; canvas.height = h;
+    res.w = w; res.h = h;
+    lastSize = key;
+  }
+}
+
+/* =====================================================================================
+   5. CAMERA + COLLISION
+   ===================================================================================== */
+const cam = {
+  x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
+  vx: 0, vy: 0, vz: 0,
+  radius: 0.006,
+  speedLimit: 0,          // smoothed DE-based speed limit (units/s)
+  moving: 0,              // 0..1, drives quality reduction
+  closeTime: 0,           // how long we've been closer than the radius
+};
+let presetIndex = 0;
+let params = {};          // current adjustable params (iters, power, scale, fold, blend, angle, pal)
+let preset = PRESETS[0];
+
+function camBasis() {
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const f = [sy * cp, sp, -cy * cp];
+  const r = [cy, 0, sy];
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  return { f, r, u };
+}
+
+/* Wrap the camera into the fundamental tile so float precision never degrades (the mirrored
+   tiling has period 2P on each repeated axis, so this is exact and invisible). */
+function wrapCamera() {
+  const W = (v, P) => (P > 0 ? glslMod(v + 2 * P, 4 * P) - 2 * P : v);
+  cam.x = W(cam.x, SP.px); cam.y = W(cam.y, SP.py); cam.z = W(cam.z, SP.pz);
+}
+
+/* Move by (dx,dy,dz) with sub-stepping and sliding. Never steps further than 0.5*(DE - radius),
+   so no speed can tunnel through a wall. */
+function moveWithCollision(dx, dy, dz) {
+  const C = CONFIG.collision, R = cam.radius;
+  let rem = Math.hypot(dx, dy, dz);
+  if (rem < 1e-12) return;
+  for (let it = 0; it < CONFIG.move.maxSubsteps && rem > 1e-10; it++) {
+    const d = deSafe(cam.x, cam.y, cam.z);
+    const free = d - R;
+    if (free < 0) {                       // already too close (world changed under us): fix first, never move deeper
+      if (!pushOut(4)) break;             // ensureClearance() will rescue this frame
+      continue;
+    }
+    if (free < R * C.contactBand) {
+      // Contact: remove the component of the motion (and velocity) going into the surface, then slide
+      const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+      const into = dx * g[0] + dy * g[1] + dz * g[2];
+      if (into < 0) { dx -= g[0] * into; dy -= g[1] * into; dz -= g[2] * into; }
+      const vin = cam.vx * g[0] + cam.vy * g[1] + cam.vz * g[2];
+      if (vin < 0) { cam.vx -= g[0] * vin; cam.vy -= g[1] * vin; cam.vz -= g[2] * vin; }
+      rem = Math.hypot(dx, dy, dz);
+      if (rem < 1e-12) break;
+    }
+    // Safe step: half the free distance, plus a tiny creep so tangential sliding never stalls
+    const maxStep = Math.max(0.5 * free, R * C.creep);
+    const s = Math.min(rem, maxStep);
+    const k = s / rem;
+    cam.x += dx * k; cam.y += dy * k; cam.z += dz * k;
+    dx -= dx * k; dy -= dy * k; dz -= dz * k;
+    rem -= s;
+    // If creeping put us closer than the radius, push straight back out
+    const d2 = deSafe(cam.x, cam.y, cam.z);
+    if (d2 < R) pushOut(4);
+  }
+}
+
+/* Push out along the DE gradient. Returns true when clear. */
+function pushOut(iters) {
+  const R = cam.radius;
+  for (let i = 0; i < iters; i++) {
+    const d = deSafe(cam.x, cam.y, cam.z);
+    if (d >= R) return true;
+    const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+    if (!g[3]) return false;
+    const push = (R * 1.15 - d);
+    cam.x += g[0] * push; cam.y += g[1] * push; cam.z += g[2] * push;
+  }
+  return deSafe(cam.x, cam.y, cam.z) >= R;
+}
+
+/* Search outward on expanding shells for the roomiest nearby point (largest DE above minClear). */
+const FIB_DIRS = (() => {
+  const n = CONFIG.collision.searchDirs, out = [];
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), th = ga * i;
+    out.push([Math.cos(th) * r, y, Math.sin(th) * r]);
+  }
+  return out;
+})();
+
+function findOpenSpace(cx, cy, cz, minClear, startR) {
+  let rr = startR;
+  for (let ring = 0; ring < CONFIG.collision.searchRings; ring++) {
+    let best = null, bestD = minClear;
+    for (const dir of FIB_DIRS) {
+      const x = cx + dir[0] * rr, y = cy + dir[1] * rr, z = cz + dir[2] * rr;
+      const d = deSafe(x, y, z);
+      if (d > bestD) { bestD = d; best = [x, y, z]; }
+    }
+    if (best) return best;
+    rr *= 1.6;
+  }
+  return null;
+}
+
+/* Gradient ascent on the DE: drifts toward the middle of the local room (limited distance). */
+function centreInRoom(maxSteps, maxTravel) {
+  const sx = cam.x, sy = cam.y, sz = cam.z;
+  let d = deSafe(cam.x, cam.y, cam.z);
+  for (let i = 0; i < maxSteps; i++) {
+    const g = deGrad(cam.x, cam.y, cam.z, Math.max(d * 0.2, cam.radius * 0.25));
+    if (!g[3]) break;
+    const nx = cam.x + g[0] * d * 0.35, ny = cam.y + g[1] * d * 0.35, nz = cam.z + g[2] * d * 0.35;
+    const nd = deSafe(nx, ny, nz);
+    if (nd < d * 1.01 || Math.hypot(nx - sx, ny - sy, nz - sz) > maxTravel) break;
+    cam.x = nx; cam.y = ny; cam.z = nz; d = nd;
+  }
+}
+
+const fadeEl = document.getElementById('fade');
+function blink() {
+  fadeEl.style.transition = 'none';
+  fadeEl.style.opacity = '1';
+  void fadeEl.offsetWidth;
+  fadeEl.style.transition = 'opacity 0.45s ease';
+  fadeEl.style.opacity = '0';
+}
+
+/* Run every frame and after any parameter/preset change: keeps the camera out of the geometry. */
+function ensureClearance(dt, instant) {
+  const C = CONFIG.collision, R = cam.radius;
+  const d = deSafe(cam.x, cam.y, cam.z);
+  if (d >= R) { cam.closeTime = 0; return true; }
+  cam.closeTime += dt;
+  // Glide out smoothly, unless we're deep inside, or have been stuck too close for a while
+  // (e.g. a parameter change squeezed the room narrower than the camera)
+  if (d > R * C.hardInside && !instant && cam.closeTime < C.stuckTime) {
+    // Merely too close (e.g. a wall grew toward us): glide out along the gradient
+    const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+    if (g[3]) {
+      const k = Math.min(1, dt * C.pushRate);
+      const push = (R * 1.1 - d) * k;
+      cam.x += g[0] * push; cam.y += g[1] * push; cam.z += g[2] * push;
+      if (deSafe(cam.x, cam.y, cam.z) > R * C.hardInside) return true;
+    }
+  }
+  // Inside or nearly: try an immediate push-out, else search for open space
+  cam.closeTime = 0;
+  if (pushOut(12)) return true;
+  const spot = findOpenSpace(cam.x, cam.y, cam.z, R * 3, R * 2);
+  if (spot) {
+    cam.x = spot[0]; cam.y = spot[1]; cam.z = spot[2];
+    cam.vx = cam.vy = cam.vz = 0;
+    blink();
+    return true;
+  }
+  return false;   // no open space anywhere nearby (caller decides: revert parameters or respawn)
+}
+
+/* Place the camera at the preset spawn, verifying clearance with the DE and searching if needed. */
+function spawnCamera(doBlink) {
+  const c = preset.cam;
+  cam.radius = c.radius;
+  cam.x = c.spawn[0]; cam.y = c.spawn[1]; cam.z = c.spawn[2];
+  cam.yaw = c.yaw; cam.pitch = c.pitch;
+  cam.vx = cam.vy = cam.vz = 0;
+  const want = cam.radius * 6;
+  if (deSafe(cam.x, cam.y, cam.z) < want) {
+    // Stored spawn has too little clearance (e.g. presets edited by hand): find open space and centre in it
+    const spot = findOpenSpace(cam.x, cam.y, cam.z, want, cam.radius * 2);
+    if (spot) { cam.x = spot[0]; cam.y = spot[1]; cam.z = spot[2]; }
+    centreInRoom(12, deSafe(cam.x, cam.y, cam.z) * 3);
+  }
+  const ok = pushOut(12);
+  wrapCamera();
+  cam.speedLimit = 0;
+  cam.closeTime = 0;
+  if (doBlink) blink();
+  return ok;
+}
+
+/* Last-resort recovery: respawn; if even the spawn is buried (parameters made the world solid), restore the preset. */
+function recover() {
+  if (spawnCamera(true)) return;
+  params = Object.assign({}, preset.params);
+  syncParams();
+  spawnCamera(true);
+  hudPoke('Parameters reset: no open space');
+}
+
+/* Copy current params + preset into SP (the shared CPU/GPU parameter block) */
+function syncParams() {
+  const f = preset.fixed;
+  SP.iters = Math.round(params.iters);
+  SP.power = params.power; SP.scale = params.scale; SP.fold = params.fold; SP.blend = params.blend;
+  SP.minR2 = f.minR2; SP.fixR2 = f.fixR2; SP.kifs = f.kifs;
+  SP.kx = f.kOff[0]; SP.ky = f.kOff[1]; SP.kz = f.kOff[2];
+  SP.r0 = f.r0; SP.bulbIters = f.bulbIters; SP.kzFold = f.kzFold || 0; SP.deOff = f.deOff || 0; SP.jx = f.julia[0]; SP.jy = f.julia[1]; SP.jz = f.julia[2]; SP.juliaMix = f.juliaMix;
+  SP.cMul = f.cMul; SP.bail = f.bail; SP.fudge = f.fudge;
+  SP.px = f.period[0]; SP.py = f.period[1]; SP.pz = f.period[2];
+  SP.rot.set(axisAngle(f.rotAxis[0], f.rotAxis[1], f.rotAxis[2], params.angle));
+}
+
+function selectPreset(i, doBlink) {
+  presetIndex = ((i % PRESETS.length) + PRESETS.length) % PRESETS.length;
+  preset = PRESETS[presetIndex];
+  params = Object.assign({}, preset.params);
+  syncParams();
+  spawnCamera(doBlink);
+  hudPoke();
+}
+
+function resetParams() {
+  params = Object.assign({}, preset.params);
+  syncParams();
+  if (!ensureClearance(0, true)) recover();
+  hudPoke();
+}
+
+/* =====================================================================================
+   6. INPUT
+   ===================================================================================== */
+const keys = new Set();
+let locked = false;
+let activeParam = 0;   // index into PARAMS
+const startEl = document.getElementById('start');
+const helpEl = document.getElementById('help');
+const dotEl = document.getElementById('dot');
+let helpVisible = false;
+
+canvas.addEventListener('click', () => { if (!locked) requestLock(); });
+startEl.addEventListener('click', () => requestLock());
+function requestLock() {
+  const p = canvas.requestPointerLock && canvas.requestPointerLock({ unadjustedMovement: false });
+  if (p && p.catch) p.catch(() => canvas.requestPointerLock());
+}
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  startEl.style.display = locked ? 'none' : 'flex';
+  document.getElementById('goText').textContent = 'Click to enter';
+  dotEl.style.display = locked ? 'block' : 'none';
+  if (!locked) keys.clear();
+  hudPoke();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!locked) return;
+  cam.yaw += e.movementX * CONFIG.mouseSensitivity;
+  cam.pitch += (CONFIG.invertY ? 1 : -1) * e.movementY * CONFIG.mouseSensitivity;
+  cam.pitch = clamp(cam.pitch, -CONFIG.pitchLimit, CONFIG.pitchLimit);
+});
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('contextmenu', e => { if (locked) e.preventDefault(); });
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 1) e.preventDefault();          // no auto-scroll
+  if (!locked) return;
+  if (e.button === 2) { selectPreset(presetIndex + 1, true); }
+  else if (e.button === 1) { resetParams(); }
+});
+canvas.addEventListener('auxclick', e => e.preventDefault());
+
+function adjustParam(dir, fine) {
+  const P = PARAMS[activeParam];
+  let v = params[P.id] + dir * (fine ? P.fine : P.step);
+  if (P.wrap) {
+    const span = P.max - P.min;
+    v = glslMod(v - P.min, span) + P.min;
+  } else v = clamp(v, P.min, P.max);
+  if (P.id === 'scale' && Math.abs(v) < 1.05) v = dir > 0 ? 1.05 : -1.05;   // |scale| ~ 1 is degenerate
+  if (P.id === 'iters') v = Math.round(v);
+  const prev = params[P.id];
+  params[P.id] = v;
+  syncParams();
+  // The world just changed shape. If the camera can't be kept in open space, refuse the change.
+  const saved = [cam.x, cam.y, cam.z];
+  if (!ensureClearance(0, false)) {
+    params[P.id] = prev;
+    syncParams();
+    cam.x = saved[0]; cam.y = saved[1]; cam.z = saved[2];
+    hudPoke('No open space at that value');
+    return;
+  }
+  hudPoke();
+}
+
+window.addEventListener('wheel', e => {
+  e.preventDefault();
+  const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;   // Shift+wheel often arrives as horizontal scroll
+  if (delta === 0) return;
+  adjustParam(delta < 0 ? 1 : -1, e.shiftKey);
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  const c = e.code;
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(c)) e.preventDefault();
+  keys.add(c);
+  if (e.repeat) return;
+  const digit = c.startsWith('Digit') ? +c.slice(5) : c.startsWith('Numpad') ? +c.slice(6) : NaN;
+  if (digit >= 1 && digit <= 6) {
+    const idx = PARAMS.map((p, i) => (p.key === digit ? i : -1)).filter(i => i >= 0);
+    const pos = idx.indexOf(activeParam);
+    activeParam = pos >= 0 ? idx[(pos + 1) % idx.length] : idx[0];   // pressing 3 again toggles scale/fold
+    hudPoke();
+  } else if (digit === 0) {
+    res.auto = true; hudPoke();
+  } else if (c === 'KeyH') {
+    helpVisible = !helpVisible;
+    helpEl.style.opacity = helpVisible ? '1' : '0';
+    hudPoke();
+  } else if (c === 'KeyR') {
+    spawnCamera(true); hudPoke();
+  } else if (c === 'KeyI') {
+    CONFIG.invertY = !CONFIG.invertY; hudPoke('Invert Y: ' + (CONFIG.invertY ? 'on' : 'off'));
+  } else if (c === 'BracketLeft' || c === 'BracketRight') {
+    res.auto = false;
+    res.scale = clamp(Math.round((res.scale + (c === 'BracketRight' ? 0.05 : -0.05)) * 20) / 20, CONFIG.render.minScale, CONFIG.render.maxScale);
+    hudPoke();
+  }
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+/* =====================================================================================
+   7. HUD
+   ===================================================================================== */
+const hudEl = document.getElementById('hud');
+const H = {
+  preset: document.getElementById('hudPreset'), pname: document.getElementById('hudParamName'),
+  pval: document.getElementById('hudParamVal'), fps: document.getElementById('hudFps'),
+  scale: document.getElementById('hudScale'), speed: document.getElementById('hudSpeed'),
+};
+let hudTimer = 0, hudNote = '', hudNoteTimer = 0;
+function hudPoke(note) {
+  hudTimer = 0;
+  if (note) { hudNote = note; hudNoteTimer = 2.5; }
+  hudEl.style.opacity = '1';
+}
+function updateHud(dt, fps, speed) {
+  hudTimer += dt;
+  if (hudNoteTimer > 0) hudNoteTimer -= dt;
+  const P = PARAMS[activeParam];
+  H.preset.textContent = (presetIndex + 1) + ' / ' + PRESETS.length + ' · ' + preset.name;
+  H.pname.textContent = hudNoteTimer > 0 ? hudNote : P.name;
+  H.pval.textContent = hudNoteTimer > 0 ? '' : P.fmt(params[P.id]);
+  H.fps.textContent = fps.toFixed(0);
+  H.scale.textContent = Math.round(res.scale * 100) + '%' + (res.auto ? ' auto' : ' manual') + ' · ' + res.w + '×' + res.h;
+  H.speed.textContent = speed.toFixed(speed < 0.1 ? 3 : 2) + ' u/s';
+  if (hudTimer > CONFIG.hud.fadeAfter && locked && !helpVisible) hudEl.style.opacity = '0';
+}
+
+/* =====================================================================================
+   8. MAIN LOOP + ADAPTIVE RESOLUTION
+   ===================================================================================== */
+const perf = { frames: 0, acc: 0, fps: 60, goodSecs: 0, cooldown: 0 };
+function adaptResolution(dt) {
+  perf.frames++; perf.acc += dt;
+  if (perf.acc < 0.5) return;
+  perf.fps = perf.frames / perf.acc;
+  perf.frames = 0; perf.acc = 0;
+  if (!res.auto || !locked) return;
+  perf.cooldown = Math.max(0, perf.cooldown - 0.5);
+  const R = CONFIG.render, target = R.targetFps;
+  if (perf.fps < target * 0.88 && perf.cooldown <= 0) {
+    res.scale = clamp(Math.round(res.scale * 0.88 * 20) / 20, R.minScale, R.maxScale);
+    perf.goodSecs = 0; perf.cooldown = 1.0;
+  } else if (perf.fps >= target * 0.97) {
+    perf.goodSecs += 0.5;
+    if (perf.goodSecs >= 3 && res.scale < R.maxScale) {   // probe upward slowly; drops back if it hurts
+      res.scale = clamp(res.scale + 0.05, R.minScale, R.maxScale);
+      perf.goodSecs = 0; perf.cooldown = 1.5;
+    }
+  } else perf.goodSecs = 0;
+}
+
+function updateCamera(dt) {
+  const M = CONFIG.move, R = cam.radius;
+  const b = camBasis();
+  let ix = 0, iy = 0, iz = 0;
+  const add = (v, s) => { ix += v[0] * s; iy += v[1] * s; iz += v[2] * s; };
+  if (locked) {
+    if (keys.has('KeyW')) add(b.f, 1);
+    if (keys.has('KeyS')) add(b.f, -1);
+    if (keys.has('KeyD')) add(b.r, 1);
+    if (keys.has('KeyA')) add(b.r, -1);
+    if (keys.has('KeyE') || keys.has('Space')) iy += 1;
+    if (keys.has('KeyQ')) iy -= 1;
+  }
+  const il = Math.hypot(ix, iy, iz);
+  if (il > 0) { ix /= il; iy /= il; iz /= il; }
+
+  // Speed limit from the distance estimate at the camera, smoothed so it never jitters
+  const d = deSafe(cam.x, cam.y, cam.z);
+  const lim = clamp(Math.max(d - R, 0) * M.speedPerDE, R * M.minSpeedRadii, M.maxSpeed);
+  cam.speedLimit += (lim - cam.speedLimit) * (1 - Math.exp(-dt * (lim < cam.speedLimit ? 12 : 3)));
+  const boost = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? M.boost : 1;
+  const spd = cam.speedLimit * boost;
+
+  const a = 1 - Math.exp(-M.accel * dt);
+  cam.vx += (ix * spd - cam.vx) * a;
+  cam.vy += (iy * spd - cam.vy) * a;
+  cam.vz += (iz * spd - cam.vz) * a;
+  // Also cap current velocity to the (boosted) limit so slowing near walls is immediate
+  const v = Math.hypot(cam.vx, cam.vy, cam.vz), vmax = spd * 1.05 + 1e-9;
+  if (v > vmax) { const k = vmax / v; cam.vx *= k; cam.vy *= k; cam.vz *= k; }
+
+  moveWithCollision(cam.vx * dt, cam.vy * dt, cam.vz * dt);
+  if (!ensureClearance(dt, false)) recover();
+  wrapCamera();
+
+  const speed = Math.hypot(cam.vx, cam.vy, cam.vz);
+  const movingTarget = clamp(speed / Math.max(cam.speedLimit, 1e-9) * (speed > R * 2 ? 1 : 0), 0, 1);
+  cam.moving += (movingTarget - cam.moving) * (1 - Math.exp(-dt * (movingTarget > cam.moving ? 10 : 2.5)));
+  return speed;
+}
+
+function setUniforms(time) {
+  const L = preset.look, Rc = CONFIG.render, q = cam.moving;
+  gl.uniform2f(U.uRes, res.w, res.h);
+  gl.uniform3f(U.uCamPos, cam.x, cam.y, cam.z);
+  const b = camBasis();
+  gl.uniformMatrix3fv(U.uCam, false, [b.r[0], b.r[1], b.r[2], b.u[0], b.u[1], b.u[2], b.f[0], b.f[1], b.f[2]]);
+  gl.uniform1f(U.uTanHalf, Math.tan(CONFIG.fovDeg * Math.PI / 360));
+  gl.uniform1f(U.uTime, time);
+
+  gl.uniform1i(U.uIters, SP.iters); gl.uniform1i(U.uBulbIters, SP.bulbIters); gl.uniform1f(U.uKZFold, SP.kzFold); gl.uniform1f(U.uDEOff, SP.deOff);
+  gl.uniform1f(U.uPower, SP.power); gl.uniform1f(U.uScale, SP.scale); gl.uniform1f(U.uFold, SP.fold);
+  gl.uniform1f(U.uBlend, SP.blend); gl.uniform1f(U.uMinR2, SP.minR2); gl.uniform1f(U.uFixR2, SP.fixR2);
+  gl.uniform1f(U.uKifs, SP.kifs); gl.uniform1f(U.uR0, SP.r0); gl.uniform1f(U.uJuliaMix, SP.juliaMix);
+  gl.uniform1f(U.uCMul, SP.cMul); gl.uniform1f(U.uBail, SP.bail); gl.uniform1f(U.uFudge, SP.fudge);
+  gl.uniform3f(U.uKOff, SP.kx, SP.ky, SP.kz); gl.uniform3f(U.uJulia, SP.jx, SP.jy, SP.jz);
+  gl.uniform3f(U.uPeriod, SP.px, SP.py, SP.pz);
+  const m = SP.rot;   // row-major -> column-major
+  gl.uniformMatrix3fv(U.uRot, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+
+  const lerp = (a, b2) => a + (b2 - a) * q;
+  gl.uniform1i(U.uMaxSteps, Math.round(lerp(Rc.stepsStill, Rc.stepsMoving)));
+  gl.uniform1i(U.uShadowSteps, Math.round(lerp(Rc.shadowStill, Rc.shadowMoving)));
+  gl.uniform1i(U.uAOSteps, Math.round(lerp(Rc.aoStill, Rc.aoMoving)));
+  gl.uniform1f(U.uDetail, lerp(Rc.detailStill, Rc.detailMoving));
+  gl.uniform1f(U.uMaxDist, Math.max(8, 5.0 / L.fogDen));
+
+  const sd = L.sunDir, sl = Math.hypot(sd[0], sd[1], sd[2]);
+  gl.uniform3f(U.uSunDir, sd[0] / sl, sd[1] / sl, sd[2] / sl);
+  gl.uniform3fv(U.uSunCol, L.sunCol); gl.uniform3fv(U.uSkyCol, L.skyCol);
+  gl.uniform3fv(U.uFogCol, L.fogCol); gl.uniform3fv(U.uRimCol, L.rimCol);
+  gl.uniform1f(U.uFogDen, L.fogDen); gl.uniform1f(U.uAOScale, L.aoScale);
+  gl.uniform1f(U.uShadowDist, L.shadowDist); gl.uniform1f(U.uShadowK, L.shadowK);
+  gl.uniform1f(U.uCool, L.cool); gl.uniform1f(U.uPal, params.pal); gl.uniform1f(U.uExposure, L.exposure);
+  gl.uniform1f(U.uVignette, Rc.vignette); gl.uniform1f(U.uSpec, L.spec); gl.uniform1f(U.uMetalBias, preset.fixed.metalBias);
+}
+
+function renderFrame(time) {
+  if (!glReady || gl.isContextLost()) return;
+  updateCanvasSize();
+  gl.viewport(0, 0, res.w, res.h);
+  setUniforms(time);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+let lastT = performance.now(), paused = false;
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0.0005, (now - lastT) / 1000));
+  lastT = now;
+  if (!paused) {
+    adaptResolution(dt);
+    const speed = updateCamera(dt);
+    renderFrame(now / 1000);
+    updateHud(dt, perf.fps, speed);
+  }
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', () => { lastSize = ''; });
+
+/* Small console/debug API: FX.goto(x,y,z,yaw,pitch), FX.preset(i), FX.de(x,y,z) */
+window.FX = {
+  de: (x, y, z) => deJS(x, y, z), cam, get params() { return params; }, SP, PRESETS, CONFIG,
+  preset: i => selectPreset(i, false),
+  goto: (x, y, z, yaw, pitch) => { cam.x = x; cam.y = y; cam.z = z; if (yaw !== undefined) cam.yaw = yaw; if (pitch !== undefined) cam.pitch = pitch; },
+  pause: v => { paused = v; },
+  render: () => renderFrame(performance.now() / 1000),
+  setScale: s => { res.scale = s; res.auto = false; },
+  setParams: o => { Object.assign(params, o); syncParams(); },
+  move: (dx, dy, dz) => { moveWithCollision(dx, dy, dz); if (!ensureClearance(1 / 60, false)) recover(); wrapCamera(); },
+  adjust: (pi, dir) => { activeParam = pi; adjustParam(dir, false); },
+  step: dt => { updateCamera(dt); },
+};
+
+/* ---- boot ---- */
+try {
+  if (initGL()) {
+    selectPreset(0, false);
+    hudPoke();
+    requestAnimationFrame(frame);
+  }
+} catch (err) {
+  showMessage('<div><b style="color:#e8c88e">Could not start.</b><br><pre style="text-align:left;white-space:pre-wrap;font-size:12px">' +
+    String(err.message).replace(/</g, '&lt;') + '</pre></div>');
+  console.error(err);
+}
+</script>
+</body>
+</html>
