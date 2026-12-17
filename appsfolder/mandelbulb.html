@@ -54,7 +54,7 @@
   <b>1</b> iterations &nbsp; <b>2</b> bulb power &nbsp; <b>3</b> box scale / fold limit (press again)<br>
   <b>4</b> hybrid blend &nbsp; <b>5</b> fold rotation &nbsp; <b>6</b> palette &nbsp; · &nbsp; <b>Wheel</b> adjust, <b>Shift+Wheel</b> fine<br>
   <b>Right click</b> next preset &nbsp; <b>Middle click</b> reset parameters &nbsp; <b>R</b> reset camera<br>
-  <b>[ ]</b> render scale &nbsp; <b>0</b> auto scale &nbsp; <b>I</b> invert Y &nbsp; <b>V</b> manta craft / first person &nbsp; <b>H</b> hide/show this &nbsp; <b>Esc</b> release mouse
+  <b>[ ]</b> render scale &nbsp; <b>0</b> auto scale &nbsp; <b>I</b> invert Y &nbsp; <b>Z / X</b> roll &nbsp; <b>V</b> manta craft / first person &nbsp; <b>H</b> hide/show this &nbsp; <b>Esc</b> release mouse
 </div>
 
 <div id="start">
@@ -65,6 +65,7 @@
       <span><b>Mouse</b></span><span>look around</span>
       <span><b>W A S D</b></span><span>glide · <b>Shift</b> boost ×4</span>
       <span><b>E / Space · Q</b></span><span>rise · descend</span>
+      <span><b>Z · X</b></span><span>roll left · right (turn the craft on its side to fit narrow slots)</span>
       <span><b>1 – 6</b> + <b>Wheel</b></span><span>pick a parameter, then scroll (Shift = fine)</span>
       <span><b>Right click</b></span><span>next preset (5 in total)</span>
       <span><b>Middle click</b></span><span>reset the preset's parameters</span>
@@ -100,6 +101,7 @@
 const CONFIG = {
   fovDeg: 72,                 // vertical field of view
   mouseSensitivity: 0.0021,   // radians per mouse pixel
+  rollRate: 1.7,              // Z / X roll speed (radians per second)
   invertY: false,
   pitchLimit: 1.53,           // radians (~88°)
 
@@ -142,7 +144,6 @@ const CONFIG = {
   ride: {
     thirdPerson: true,        // start in the third-person manta-craft view (V toggles)
     lengthRadii: 6,           // craft size (wingspan ~1.56 of this), in first-person camera radii of the preset
-    collideFrac: 0.7,         // craft collision radius as a fraction of that size (most of the half-span)
     boom: 2.6,                // chase-camera distance behind, in craft sizes
     boomUp: 1.0,             // pivot height above the craft, in craft sizes
     aimAhead: 2.0,            // the camera looks at a point this far ahead of the craft (so it looks slightly down)
@@ -928,7 +929,7 @@ function updateCanvasSize() {
    5. CAMERA + COLLISION
    ===================================================================================== */
 const cam = {
-  x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
+  x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0,
   vx: 0, vy: 0, vz: 0,
   radius: 0.006,
   speedLimit: 0,          // smoothed DE-based speed limit (units/s)
@@ -940,7 +941,70 @@ const view = { third: CONFIG.ride.thirdPerson, x: 0, y: 0, z: 0, boom: 0, basis:
 const ride = { yaw: 0, pitch: 0, roll: 0, spin: 0, t: 0, thrust: 0.4, bob: 0 };
 const trails = { L: new Float32Array(TRAIL_N * 3), R: new Float32Array(TRAIL_N * 3), count: 0, acc: 0 };
 function rideLen() { return preset.cam.radius * CONFIG.ride.lengthRadii; }
-function avatarRadius() { return view.third ? rideLen() * CONFIG.ride.collideFrac : preset.cam.radius; }
+
+/* Collision body. First person: one sphere. Third person: ~70 small spheres hugging the manta's
+   actual shape (body, both wings following their droop, wingtips), oriented with the craft, so
+   it fits wherever the craft visibly fits, including rolled on its side through a vertical slot. */
+const body = { s: [], n: 0, bound: 0, r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1], k: 0 };
+function mantaSpheres() {                       // [x, y, z, radius] in craft units (wingspan ~1.56)
+  const out = [[0, 0.035, 0.03, 0.1], [0, 0.02, 0.2, 0.065], [0, 0.01, -0.12, 0.065], [0, 0.0, -0.3, 0.03]];
+  for (const x of [0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.7]) {
+    const zle = 0.34 - 0.5 * x - 0.02;          // just inside the leading edge
+    let zte = -0.2 + Math.max(x - 0.13, 0) * 0.23;
+    const dx = x - 0.47;
+    if (Math.abs(dx) < 0.26) zte = Math.max(zte, -0.39 + Math.sqrt(0.0676 - dx * dx));   // concave trailing edge
+    zte += 0.02;
+    const c2 = Math.max(x - 0.48, 0), y = -0.035 * x * x - 0.75 * c2 * c2;           // wing droop (wingSurfY)
+    const rad = x < 0.3 ? 0.042 : 0.032, n = Math.max(1, Math.ceil((zle - zte) / 0.055));
+    for (let i = 0; i <= n; i++) { const z = zle + (zte - zle) * i / n; out.push([x, y, z, rad], [-x, y, z, rad]); }
+  }
+  const ct = Math.max(0.765 - 0.48, 0), yt = -0.035 * 0.765 * 0.765 - 0.75 * ct * ct;
+  out.push([0.765, yt, -0.045, 0.022], [-0.765, yt, -0.045, 0.022]);
+  return out;
+}
+function configureBody() {
+  if (view.third) {
+    const L = rideLen();
+    body.s = mantaSpheres().map(p => [p[0] * L, p[1] * L, p[2] * L, p[3] * L]);
+    cam.radius = 0.035 * L;                     // collision "scale" (contact band, creep, gradient step)
+  } else {
+    body.s = [[0, 0, 0, preset.cam.radius]];
+    cam.radius = preset.cam.radius;
+  }
+  body.n = body.s.length;
+  body.bound = Math.max(...body.s.map(p => Math.hypot(p[0], p[1], p[2]) + p[3]));
+}
+function setBodyBasis(yaw, pitch, roll) {
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const f = [sy * cp, sp, -cy * cp], r0 = [cy, 0, sy];
+  const u0 = [r0[1] * f[2] - r0[2] * f[1], r0[2] * f[0] - r0[0] * f[2], r0[0] * f[1] - r0[1] * f[0]];
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  body.r = [0, 1, 2].map(i => r0[i] * cr - u0[i] * sr);
+  body.u = [0, 1, 2].map(i => u0[i] * cr + r0[i] * sr);
+  body.f = f;
+}
+/* Smallest clearance of any body sphere (negative = intersecting). Sets body.k to the worst sphere. */
+function bodyFree(x, y, z) {
+  const dc = deSafe(x, y, z);
+  if (body.n === 1 || dc - body.bound > 0.25 * body.bound) { body.k = -1; return dc - body.bound; }   // far away: cheap bound
+  let best = 1e9;
+  const r = body.r, u = body.u, f = body.f;
+  for (let k = 0; k < body.n; k++) {
+    const p = body.s[k];
+    const fr = deSafe(x + r[0] * p[0] + u[0] * p[1] + f[0] * p[2],
+                      y + r[1] * p[0] + u[1] * p[1] + f[1] * p[2],
+                      z + r[2] * p[0] + u[2] * p[1] + f[2] * p[2]) - p[3];
+    if (fr < best) { best = fr; body.k = k; }
+  }
+  return best;
+}
+/* Outward direction at the worst sphere (call right after bodyFree). */
+function bodyGrad(x, y, z) {
+  if (body.k < 0) return deGrad(x, y, z, cam.radius * 0.25);
+  const p = body.s[body.k], r = body.r, u = body.u, f = body.f;
+  return deGrad(x + r[0] * p[0] + u[0] * p[1] + f[0] * p[2], y + r[1] * p[0] + u[1] * p[1] + f[1] * p[2],
+                z + r[2] * p[0] + u[2] * p[1] + f[2] * p[2], cam.radius * 0.25);
+}
 let presetIndex = 0;
 let params = {};          // current adjustable params (iters, power, scale, fold, blend, angle, pal)
 let preset = PRESETS[0];
@@ -949,8 +1013,9 @@ function camBasis() {
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
   const f = [sy * cp, sp, -cy * cp];
   const r = [cy, 0, sy];
-  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  return { f, r, u };
+  const u0 = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);    // roll about the view axis (Z / X)
+  return { f, r: [0, 1, 2].map(i => r[i] * cr - u0[i] * sr), u: [0, 1, 2].map(i => u0[i] * cr + r[i] * sr) };
 }
 
 /* Wrap the camera into the fundamental tile so float precision never degrades (the mirrored
@@ -968,22 +1033,21 @@ function wrapCamera() {
   }
 }
 
-/* Move by (dx,dy,dz) with sub-stepping and sliding. Never steps further than 0.5*(DE - radius),
-   so no speed can tunnel through a wall. */
+/* Move by (dx,dy,dz) with sub-stepping and sliding. Never steps further than half the body's
+   smallest clearance, so no speed can tunnel through a wall. */
 function moveWithCollision(dx, dy, dz) {
-  const C = CONFIG.collision, R = cam.radius;
+  const C = CONFIG.collision, S = cam.radius;
   let rem = Math.hypot(dx, dy, dz);
   if (rem < 1e-12) return;
   for (let it = 0; it < CONFIG.move.maxSubsteps && rem > 1e-10; it++) {
-    const d = deSafe(cam.x, cam.y, cam.z);
-    const free = d - R;
-    if (free < 0) {                       // already too close (world changed under us): fix first, never move deeper
+    const free = bodyFree(cam.x, cam.y, cam.z);
+    if (free < 0) {                       // already intersecting (world or orientation changed): fix first
       if (!pushOut(4)) break;             // ensureClearance() will rescue this frame
       continue;
     }
-    if (free < R * C.contactBand) {
+    if (free < S * C.contactBand) {
       // Contact: remove the component of the motion (and velocity) going into the surface, then slide
-      const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+      const g = bodyGrad(cam.x, cam.y, cam.z);
       const into = dx * g[0] + dy * g[1] + dz * g[2];
       if (into < 0) { dx -= g[0] * into; dy -= g[1] * into; dz -= g[2] * into; }
       const vin = cam.vx * g[0] + cam.vy * g[1] + cam.vz * g[2];
@@ -992,30 +1056,28 @@ function moveWithCollision(dx, dy, dz) {
       if (rem < 1e-12) break;
     }
     // Safe step: half the free distance, plus a tiny creep so tangential sliding never stalls
-    const maxStep = Math.max(0.5 * free, R * C.creep);
-    const s = Math.min(rem, maxStep);
-    const k = s / rem;
+    const maxStep = Math.max(0.5 * free, S * C.creep);
+    const st = Math.min(rem, maxStep);
+    const k = st / rem;
     cam.x += dx * k; cam.y += dy * k; cam.z += dz * k;
     dx -= dx * k; dy -= dy * k; dz -= dz * k;
-    rem -= s;
-    // If creeping put us closer than the radius, push straight back out
-    const d2 = deSafe(cam.x, cam.y, cam.z);
-    if (d2 < R) pushOut(4);
+    rem -= st;
+    if (bodyFree(cam.x, cam.y, cam.z) < 0) pushOut(4);   // creeping touched: push straight back out
   }
 }
 
-/* Push out along the DE gradient. Returns true when clear. */
+/* Push the whole body out along the gradient at its worst sphere. Returns true when clear. */
 function pushOut(iters) {
-  const R = cam.radius;
+  const S = cam.radius;
   for (let i = 0; i < iters; i++) {
-    const d = deSafe(cam.x, cam.y, cam.z);
-    if (d >= R) return true;
-    const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+    const f = bodyFree(cam.x, cam.y, cam.z);
+    if (f >= 0) return true;
+    const g = bodyGrad(cam.x, cam.y, cam.z);
     if (!g[3]) return false;
-    const push = (R * 1.15 - d);
+    const push = S * 0.15 - f;
     cam.x += g[0] * push; cam.y += g[1] * push; cam.z += g[2] * push;
   }
-  return deSafe(cam.x, cam.y, cam.z) >= R;
+  return bodyFree(cam.x, cam.y, cam.z) >= 0;
 }
 
 /* Search outward on expanding shells for the roomiest nearby point (largest DE above minClear). */
@@ -1029,13 +1091,14 @@ const FIB_DIRS = (() => {
   return out;
 })();
 
-function findOpenSpace(cx, cy, cz, minClear, startR) {
+function findOpenSpace(cx, cy, cz, minClear, startR) {   // minClear: required body clearance
   let rr = startR;
   for (let ring = 0; ring < CONFIG.collision.searchRings; ring++) {
     let best = null, bestD = minClear;
     for (const dir of FIB_DIRS) {
       const x = cx + dir[0] * rr, y = cy + dir[1] * rr, z = cz + dir[2] * rr;
-      const d = deSafe(x, y, z);
+      if (deSafe(x, y, z) < minClear) continue;          // cheap reject before the full body test
+      const d = bodyFree(x, y, z);
       if (d > bestD) { bestD = d; best = [x, y, z]; }
     }
     if (best) return best;
@@ -1068,28 +1131,26 @@ function blink() {
   fadeEl.style.opacity = '0';
 }
 
-/* Run every frame and after any parameter/preset change: keeps the camera out of the geometry. */
+/* Run every frame and after any parameter/preset change: keeps the body out of the geometry. */
 function ensureClearance(dt, instant) {
-  const C = CONFIG.collision, R = cam.radius;
-  const d = deSafe(cam.x, cam.y, cam.z);
-  if (d >= R) { cam.closeTime = 0; return true; }
+  const C = CONFIG.collision, S = cam.radius;
+  const free = bodyFree(cam.x, cam.y, cam.z);
+  if (free >= 0) { cam.closeTime = 0; return true; }
   cam.closeTime += dt;
   // Glide out smoothly, unless we're deep inside, or have been stuck too close for a while
-  // (e.g. a parameter change squeezed the room narrower than the camera)
-  if (d > R * C.hardInside && !instant && cam.closeTime < C.stuckTime) {
-    // Merely too close (e.g. a wall grew toward us): glide out along the gradient
-    const g = deGrad(cam.x, cam.y, cam.z, R * 0.25);
+  // (e.g. a parameter change squeezed the room narrower than the body)
+  if (free > -S * (1 - C.hardInside) && !instant && cam.closeTime < C.stuckTime) {
+    const g = bodyGrad(cam.x, cam.y, cam.z);
     if (g[3]) {
-      const k = Math.min(1, dt * C.pushRate);
-      const push = (R * 1.1 - d) * k;
+      const push = (S * 0.1 - free) * Math.min(1, dt * C.pushRate);
       cam.x += g[0] * push; cam.y += g[1] * push; cam.z += g[2] * push;
-      if (deSafe(cam.x, cam.y, cam.z) > R * C.hardInside) return true;
+      if (bodyFree(cam.x, cam.y, cam.z) > -S * (1 - C.hardInside)) return true;
     }
   }
   // Inside or nearly: try an immediate push-out, else search for open space
   cam.closeTime = 0;
   if (pushOut(12)) return true;
-  const spot = findOpenSpace(cam.x, cam.y, cam.z, R * 3, R * 2);
+  const spot = findOpenSpace(cam.x, cam.y, cam.z, S * 2, S * 2);
   if (spot) {
     cam.x = spot[0]; cam.y = spot[1]; cam.z = spot[2];
     cam.vx = cam.vy = cam.vz = 0;
@@ -1102,16 +1163,18 @@ function ensureClearance(dt, instant) {
 /* Place the camera at the preset spawn, verifying clearance with the DE and searching if needed. */
 function spawnCamera(doBlink) {
   const c = preset.cam;
-  cam.radius = avatarRadius();
   cam.x = c.spawn[0]; cam.y = c.spawn[1]; cam.z = c.spawn[2];
-  cam.yaw = c.yaw; cam.pitch = c.pitch;
+  cam.yaw = c.yaw; cam.pitch = c.pitch; cam.roll = 0;
   cam.vx = cam.vy = cam.vz = 0;
-  const want = cam.radius * (view.third ? 2.5 : 6);
-  if (deSafe(cam.x, cam.y, cam.z) < want) {
+  configureBody();
+  setBodyBasis(cam.yaw, cam.pitch, 0);
+  const want = view.third ? cam.radius * 2 : cam.radius * 5;
+  if (bodyFree(cam.x, cam.y, cam.z) < want) {
     // Stored spawn has too little clearance (e.g. presets edited by hand): find open space and centre in it
     const spot = findOpenSpace(cam.x, cam.y, cam.z, want, cam.radius * 2);
     if (spot) { cam.x = spot[0]; cam.y = spot[1]; cam.z = spot[2]; }
     centreInRoom(12, deSafe(cam.x, cam.y, cam.z) * 3);
+    if (bodyFree(cam.x, cam.y, cam.z) < 0) { const s2 = findOpenSpace(cam.x, cam.y, cam.z, cam.radius, cam.radius * 2); if (s2) { cam.x = s2[0]; cam.y = s2[1]; cam.z = s2[2]; } }
   }
   const ok = pushOut(12);
   wrapCamera();
@@ -1190,8 +1253,11 @@ document.addEventListener('pointerlockchange', () => {
 
 document.addEventListener('mousemove', e => {
   if (!locked) return;
-  cam.yaw += e.movementX * CONFIG.mouseSensitivity;
-  cam.pitch += (CONFIG.invertY ? 1 : -1) * e.movementY * CONFIG.mouseSensitivity;
+  // mouse moves the view along the screen's own axes, even when rolled
+  const s = CONFIG.mouseSensitivity, mx = e.movementX, my = (CONFIG.invertY ? -1 : 1) * e.movementY;
+  const cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);
+  cam.yaw += s * (mx * cr - my * sr);
+  cam.pitch += s * (-mx * sr - my * cr);
   cam.pitch = clamp(cam.pitch, -CONFIG.pitchLimit, CONFIG.pitchLimit);
 });
 
@@ -1257,8 +1323,9 @@ window.addEventListener('keydown', e => {
     spawnCamera(true); hudPoke();
   } else if (c === 'KeyV') {
     view.third = !view.third;
-    cam.radius = avatarRadius();
-    ride.yaw = cam.yaw; ride.pitch = cam.pitch; view.boom = 0; trails.count = 0;
+    configureBody();
+    ride.yaw = cam.yaw; ride.pitch = cam.pitch; ride.roll = cam.roll; view.boom = 0; trails.count = 0;
+    setBodyBasis(ride.yaw, ride.pitch, ride.roll);
     if (!ensureClearance(0, true)) recover();
     hudPoke(view.third ? 'Third person (manta craft)' : 'First person');
   } else if (c === 'KeyI') {
@@ -1327,23 +1394,28 @@ function adaptResolution(dt) {
 
 function updateCamera(dt) {
   const M = CONFIG.move, R = cam.radius;
-  const b = camBasis();
+  // Z / X roll the view (and the craft); in third person a roll that would hit a wall is refused
+  const prevRoll = cam.roll;
+  if (locked) cam.roll = wrapAngle(cam.roll + ((keys.has('KeyX') ? 1 : 0) - (keys.has('KeyZ') ? 1 : 0)) * CONFIG.rollRate * dt);
+  let b = camBasis();
+  if (!orientCraft(dt, b)) { cam.roll = prevRoll; b = camBasis(); }
   let ix = 0, iy = 0, iz = 0;
   const add = (v, s) => { ix += v[0] * s; iy += v[1] * s; iz += v[2] * s; };
+  let climbIn = 0;
   if (locked) {
     if (keys.has('KeyW')) add(b.f, 1);
     if (keys.has('KeyS')) add(b.f, -1);
     if (keys.has('KeyD')) add(b.r, 1);
     if (keys.has('KeyA')) add(b.r, -1);
-    if (keys.has('KeyE') || keys.has('Space')) iy += 1;
-    if (keys.has('KeyQ')) iy -= 1;
+    if (keys.has('KeyE') || keys.has('Space')) { add(b.u, 1); climbIn = 1; }   // up/down follow the (rolled) view
+    if (keys.has('KeyQ')) add(b.u, -1);
   }
   const il = Math.hypot(ix, iy, iz);
   if (il > 0) { ix /= il; iy /= il; iz /= il; }
 
-  // Speed limit from the distance estimate at the camera, smoothed so it never jitters
-  const d = deSafe(cam.x, cam.y, cam.z);
-  const lim = clamp(Math.max(d - R, 0) * M.speedPerDE, R * M.minSpeedRadii, M.maxSpeed);
+  // Speed limit from the body's clearance, smoothed so it never jitters
+  const free = bodyFree(cam.x, cam.y, cam.z);
+  const lim = clamp(Math.max(free, 0) * M.speedPerDE, preset.cam.radius * M.minSpeedRadii, M.maxSpeed);
   cam.speedLimit += (lim - cam.speedLimit) * (1 - Math.exp(-dt * (lim < cam.speedLimit ? 12 : 3)));
   const boost = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? M.boost : 1;
   const spd = cam.speedLimit * boost;
@@ -1361,7 +1433,7 @@ function updateCamera(dt) {
   wrapCamera();
 
   const speed = Math.hypot(cam.vx, cam.vy, cam.vz);
-  updateView(dt, speed, iy, b);
+  updateView(dt, speed, climbIn, b);
   const movingTarget = clamp(speed / Math.max(cam.speedLimit, 1e-9) * (speed > R * 2 ? 1 : 0), 0, 1);
   cam.moving += (movingTarget - cam.moving) * (1 - Math.exp(-dt * (movingTarget > cam.moving ? 10 : 2.5)));
   return speed;
@@ -1382,19 +1454,38 @@ function sphereCast(ox, oy, oz, dx, dy, dz, maxLen, rc) {
 }
 
 /* Manta craft animation + chase camera. In first person the view is simply the camera. */
+/* Turn the craft toward the view: heading and pitch follow, roll = your Z/X roll plus a bank into
+   turns and strafes. The collision body turns with it; if the new attitude would put any part of the
+   craft into a wall (and a small nudge can't fix it), the turn is refused this frame. */
+function orientCraft(dt, b) {
+  if (!view.third) return true;
+  const DC = CONFIG.ride, D = ride;
+  const sm = r => 1 - Math.exp(-dt * r);
+  const prev = [D.yaw, D.pitch, D.roll];
+  const turn = wrapAngle(cam.yaw - D.yaw) * sm(DC.turnRate);
+  const yawRate = turn / Math.max(dt, 1e-4);
+  const spdRef = Math.max(cam.speedLimit, 1e-6);
+  const strafe = (cam.vx * b.r[0] + cam.vy * b.r[1] + cam.vz * b.r[2]) / spdRef;
+  const climb = (cam.vx * b.u[0] + cam.vy * b.u[1] + cam.vz * b.u[2]) / spdRef;
+  D.yaw += turn;
+  D.pitch += (clamp(cam.pitch * 0.85 + climb * 0.2, -1.4, 1.4) - D.pitch) * sm(5);
+  const bank = clamp(yawRate * 0.2 + strafe * 0.5, -0.75, 0.75);
+  D.roll = wrapAngle(D.roll + wrapAngle(cam.roll + bank - D.roll) * sm(6));
+  setBodyBasis(D.yaw, D.pitch, D.roll);
+  if (bodyFree(cam.x, cam.y, cam.z) >= 0) return true;
+  const sx = cam.x, sy = cam.y, sz = cam.z;
+  if (pushOut(3) && Math.hypot(cam.x - sx, cam.y - sy, cam.z - sz) < cam.radius * 3) return true;
+  cam.x = sx; cam.y = sy; cam.z = sz;                // refuse: keep the previous attitude
+  [D.yaw, D.pitch, D.roll] = prev;
+  setBodyBasis(D.yaw, D.pitch, D.roll);
+  return false;
+}
+
 function updateView(dt, speed, climbInput, b) {
   if (!view.third) { view.x = cam.x; view.y = cam.y; view.z = cam.z; view.basis = null; return; }
   const DC = CONFIG.ride, L = rideLen(), D = ride;
   const sm = r => 1 - Math.exp(-dt * r);
-  // heading follows the view; the craft banks into turns and strafes and pitches with climbs
-  const turn = wrapAngle(cam.yaw - D.yaw) * sm(DC.turnRate);
-  D.yaw += turn;
-  const yawRate = turn / Math.max(dt, 1e-4);
   const spdRef = Math.max(cam.speedLimit, 1e-6);
-  const strafe = (cam.vx * b.r[0] + cam.vz * b.r[2]) / spdRef;
-  const climb = cam.vy / spdRef;
-  D.pitch += (clamp(cam.pitch * 0.6 + climb * 0.25, -1.1, 1.1) - D.pitch) * sm(5);
-  D.roll += (clamp(yawRate * 0.2 + strafe * 0.5, -0.75, 0.75) - D.roll) * sm(5);
   // props spin up with speed and climbing; gentle hover bob
   const sf = clamp(speed / spdRef, 0, 1), up = climbInput > 0 ? 1 : 0;
   D.thrust += (0.4 + 0.6 * sf + 0.3 * up - D.thrust) * sm(4);
@@ -1411,8 +1502,9 @@ function updateView(dt, speed, climbInput, b) {
   const ax = cam.x + b.f[0] * L * DC.aimAhead, ay = cam.y + b.f[1] * L * DC.aimAhead, az = cam.z + b.f[2] * L * DC.aimAhead;
   let f = [ax - view.x, ay - view.y, az - view.z];
   const fl = Math.hypot(f[0], f[1], f[2]) || 1; f = f.map(v => v / fl);
-  let r = [-f[2], 0, f[0]];                                       // cross(f, worldUp)
-  const rl = Math.hypot(r[0], r[2]);
+  // right = f x (rolled view up), so the chase camera rolls with you
+  let r = [f[1] * b.u[2] - f[2] * b.u[1], f[2] * b.u[0] - f[0] * b.u[2], f[0] * b.u[1] - f[1] * b.u[0]];
+  const rl = Math.hypot(r[0], r[1], r[2]);
   r = rl > 1e-3 ? r.map(v => v / rl) : b.r;
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
   view.basis = { f, r, u };
@@ -1528,6 +1620,7 @@ window.FX = {
   move: (dx, dy, dz) => { moveWithCollision(dx, dy, dz); if (!ensureClearance(1 / 60, false)) recover(); wrapCamera(); },
   adjust: (pi, dir) => { activeParam = pi; adjustParam(dir, false); },
   step: dt => { updateCamera(dt); },
+  bodyFree: (x, y, z) => bodyFree(x, y, z), body, setBodyBasis: (y, p, r) => setBodyBasis(y, p, r),
   setThird: v => { view.third = v; spawnCamera(false); },
 };
 
