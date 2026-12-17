@@ -29,7 +29,8 @@ Edit `js/album.js`:
 - `title`, `artist`: shown in the corner
 - `placeholderNote`: the small line under the artist. Set it to `''` once the names are real.
 - `links`: optional buttons such as Spotify or Bandcamp
-- `tracks`: each track's title and audio file. Order matters: track 1 is 4am, track 7 is midnight.
+- `tracks`: each track's title, length and audio file. Order matters: track 1 is 4am, track 7 is midnight.
+- Optional `key` on a track, for example `key: 'E minor'` or `key: 'F# major'`, sets the key used for play-along notes. Without it, the page works out the key by listening to the song.
 
 ## Change the lighting
 
@@ -44,6 +45,7 @@ js/album.js         album title, artist, tracks: edit this
 js/looks.js         the seven times of day
 js/main.js          scene setup, camera, music reactions
 js/player.js        audio player and placeholder music
+js/playalong.js     tap-to-play notes and key detection
 js/station.js       the petrol station model and its painted textures
 js/env.js           city skyline, ground, sky and light
 js/paint.js         the gouache filter over the whole frame
@@ -63,6 +65,8 @@ Browsers block the page's JavaScript modules when it's opened straight from disk
 
 ## Controls
 
-- Drag the scene, or press A and D, to look around.
+- Tap or click the scene to play a note in the current song's key. Left to right climbs the scale, and the top half of the screen is an octave higher. A ripple spreads where you tap.
+- The keys A S D F G H J K also play notes (hold Shift for the higher octave).
+- Drag the scene to look around.
 - Space plays and pauses. Left and right arrows change track.
 - V hides the interface and Esc brings it back.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pitstop</title>
-<meta name="claude:search" content="Pitstop: the landing page for the album Dyslexia by Julie David, set at an old, run-down petrol station in a crumbling city, painted in a mid-century gouache illustration style and built as a 3D scene. Each of the seven tracks is a different time of day, from 4am dawn through midday and sunset to midnight moonlight, with the neon sign, shop lights and window glow changing to match. Visitors play the album, drag to look around, and watch the scene react to the music. It resembles an interactive album microsite or music visualiser.">
+<meta name="claude:search" content="Pitstop: the landing page for the album Dyslexia by Julie David, set at an old, run-down petrol station in a crumbling city, painted in a mid-century gouache illustration style and built as a 3D scene. Each of the seven tracks is a different time of day, from 4am dawn through midday and sunset to midnight moonlight, with the neon sign, shop lights and window glow changing to match. Visitors play the album, tap the scene to play notes in the key of the current song with ripples on the asphalt, drag to look around, and watch the scene react to the music. It resembles an interactive album microsite or music visualiser.">
 <meta name="description" content="Dyslexia by Julie David: an album in seven hours at an old petrol station.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
 <body data-ui="light">
 
 <div id="stage">
-<canvas id="gl" role="img" aria-label="A painted 3D scene of an old, run-down petrol station in a crumbling city: a red canopy with a missing letter in its MERIDIAN sign, two faded pumps on cracked asphalt and a small shop with an Ice Cold Drinks window. The light changes with each track, from dawn to midnight. Drag to look around."></canvas>
+<canvas id="gl" role="img" aria-label="A painted 3D scene of an old, run-down petrol station in a crumbling city: a red canopy with a missing letter in its MERIDIAN sign, two faded pumps on cracked asphalt and a small shop with an Ice Cold Drinks window. The light changes with each track, from dawn to midnight. Tap it to play notes in the key of the current song, drag to look around."></canvas>
 <p class="loading">Painting the station…</p>
 <p class="nogl" id="noGL" hidden>This browser can't show the 3D scene, but the music still plays.</p>
 </div>
@@ -39,6 +39,7 @@
 <button class="btn" id="clearBtn" aria-label="Hide the interface"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
 </div>
 <div class="seek"><span id="cur">0:00</span><input type="range" id="pos" min="0" max="1000" value="0" aria-label="Position in track"><span id="dur">0:00</span></div>
+<p class="hint" id="hint">Tap the scene to play along</p>
 <p class="status" id="status"></p>
 </section>
 
