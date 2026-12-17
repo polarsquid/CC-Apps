@@ -266,7 +266,7 @@ uniform vec3  uSunDir, uSunCol, uSkyCol, uFogCol, uRimCol;
 uniform float uFogDen, uAOScale, uShadowDist, uShadowK, uCool, uPal, uExposure, uVignette, uSpec, uMetalBias;
 
 // ---- manta craft (third-person view) ----
-uniform float uRide, uRL, uRSpin, uRClip, uRThrust, uRTime;
+uniform float uRide, uRL, uRSpin, uRClip, uRThrust, uRTime, uRTailR;
 uniform vec3  uRPos;
 uniform mat3  uRRot;           // world -> craft local (x right, y up, z forward); local units: wingspan ~1.1
 #define TRAIL_N ${TRAIL_N}
@@ -436,17 +436,18 @@ vec2 craftLocal(vec3 q) {
   float lt = length(qs - vec3(WING_TIP_X - 0.01, wingSurfY(WING_TIP_X - 0.01), WING_TIP_Z)) - 0.008;
   if (lt < res.x) res = vec2(lt, 4.0);
   // tail boom with four hubs and three-bladed props, alternate ones counter-rotating
-  float m = sdTaper(q, vec3(0.0, 0.0, -0.12), vec3(0.0, 0.0, PROP_Z.w - 0.02), 0.024, 0.018);
-  // long, thin, gently swaying whip tail behind the last propeller
-  vec3 prev = vec3(0.0, 0.0, PROP_Z.w - 0.02);
-  float r0 = 0.012;
-  for (int i = 1; i <= 4; i++) {
-    float fi = float(i) / 4.0;
-    vec3 nx = vec3(sin(uRTime * 1.7 - fi * 3.0) * 0.03 * fi, sin(uRTime * 1.3 - fi * 2.5) * 0.02 * fi - 0.03 * fi,
-                   mix(PROP_Z.w - 0.02, TAIL_END, fi));
-    float r1 = mix(0.012, 0.003, fi);
-    m = smin(m, sdTaper(q, prev, nx, r0, r1), 0.01);
-    prev = nx; r0 = r1;
+  // one continuous hair-thin tail from the body, through the propellers, to a long swaying whip.
+  // Short pieces of equal radius joined with a plain min: no bulges or visible joints.
+  // Its radius grows with distance from the camera so it stays about a pixel wide and never vanishes.
+  float tr = max(0.0025, uRTailR * length(q * uRL + uRPos - uCamPos) / uRL);   // ~0.6 px wide at this distance
+  float m = sdTaper(q, vec3(0.0, 0.0, -0.12), vec3(0.0, 0.0, PROP_Z.w), tr, tr);
+  vec3 prev = vec3(0.0, 0.0, PROP_Z.w);
+  for (int i = 1; i <= 12; i++) {
+    float fi = float(i) / 12.0;
+    vec3 nx = vec3(sin(uRTime * 1.7 - fi * 3.0) * 0.03 * fi, sin(uRTime * 1.3 - fi * 2.5) * 0.02 * fi - 0.03 * fi * fi,
+                   mix(PROP_Z.w, TAIL_END, fi));
+    m = min(m, sdTaper(q, prev, nx, tr, tr));
+    prev = nx;
   }
   for (int i = 0; i < 4; i++) {
     vec3 p = q - vec3(0.0, 0.0, PROP_Z[i]);
@@ -662,7 +663,7 @@ void main() {
     d = DE(ro + rd * t);
     eps = max(pix * t * uDetail, 1e-6);
     steps = i;
-    if (d < eps) { hit = true; break; }
+    if (d < (gMat == 1 ? eps * 0.25 : eps)) { hit = true; break; }   // tighter for the craft so thin parts stay thin
     t += d * (i == 0 ? (0.75 + 0.25 * dither) : 1.0);
     if (t > uMaxDist) break;
   }
@@ -866,7 +867,7 @@ const UNIFORMS = ['uRes', 'uCamPos', 'uCam', 'uTanHalf', 'uTime',
   'uMaxSteps', 'uShadowSteps', 'uAOSteps', 'uDetail', 'uMaxDist',
   'uSunDir', 'uSunCol', 'uSkyCol', 'uFogCol', 'uRimCol',
   'uFogDen', 'uAOScale', 'uShadowDist', 'uShadowK', 'uCool', 'uPal', 'uExposure', 'uVignette', 'uSpec', 'uMetalBias',
-  'uRide', 'uRL', 'uRSpin', 'uRClip', 'uRThrust', 'uRTime', 'uRPos', 'uRRot', 'uTrailL', 'uTrailR', 'uTrailCount'];
+  'uRide', 'uRL', 'uRSpin', 'uRClip', 'uRThrust', 'uRTime', 'uRTailR', 'uRPos', 'uRRot', 'uTrailL', 'uTrailR', 'uTrailCount'];
 
 function initGL() {
   gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false, alpha: false,
@@ -1455,6 +1456,8 @@ function setUniforms(time) {
   gl.uniformMatrix3fv(U.uRRot, false, rideBasisColumns());
   gl.uniform1f(U.uRL, RL); gl.uniform1f(U.uRSpin, ride.spin); gl.uniform1f(U.uRThrust, ride.thrust);
   gl.uniform1f(U.uRTime, ride.t);
+  // tail thickness: 0.6 of a pixel's angular size (the shader multiplies by distance)
+  gl.uniform1f(U.uRTailR, 0.6 * 2 * Math.tan(CONFIG.fovDeg * Math.PI / 360) / res.h);
   gl.uniform1f(U.uRClip, clamp(1.1 * RL - view.boom, 0.2 * RL, 0.9 * RL));
   gl.uniform3fv(U.uTrailL, trails.L); gl.uniform3fv(U.uTrailR, trails.R);
   gl.uniform1i(U.uTrailCount, view.third ? trails.count : 0);
