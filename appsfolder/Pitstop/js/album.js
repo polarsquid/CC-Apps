@@ -15,10 +15,10 @@ export const ALBUM = {
   pageTitle: 'Pitstop',
   title: 'Dyslexia',
   artist: 'Julie David',
-  placeholderNote: '',   // a small line under the artist; leave '' for none
+  placeholderNote: 'Keep running. Keep giving. Keep trying to get it right. Try to be everything.',   // a small line under the artist; leave '' for none
   links: [
-    // { label: 'Spotify', url: 'https://open.spotify.com/…' },
-    // { label: 'Bandcamp', url: 'https://….bandcamp.com/' },
+    { label: 'Spotify', url: 'https://open.spotify.com/album/57ZNpqAnHivZpI2uLyd4rS?si=jQpy89L4T5GfTdoygDcIgw' },
+    { label: 'Bandcamp', url: 'https://juliedavid.bandcamp.com/album/dyslexia' },
   ],
   tracks: [
     { title: 'Innerduction',             length: '3:26', file: 'audio/01 Innerduction.mp3' },
