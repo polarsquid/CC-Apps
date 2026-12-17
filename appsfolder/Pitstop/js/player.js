@@ -11,6 +11,8 @@ export function createPlayer(album, { onTrack, times }) {
   const secs = s => { const m = /^(\d+):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : 0; };
   const tracks = album.tracks.map((t, i) => ({ ...t, root: KEYS[i % KEYS.length], missing: !t.file, dur: 0, len: secs(t.length) }));
   const audio = new Audio(); audio.preload = 'metadata';
+  let vol = 1; try { const s = localStorage.getItem('pitstop-volume'); if (s !== null) vol = Math.max(0, Math.min(1, +s)); } catch (e) { }
+  let out = null;
   let cur = 0, ctx, analyser, data, master, playing = false, demo = null, demoStart = 0, pausedAt = 0;
   let bass = 0, mid = 0, tre = 0, peak = 0, kick = 0, poked = -1e9;
 
@@ -48,7 +50,9 @@ export function createPlayer(album, { onTrack, times }) {
     analyser = ctx.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = .78;
     data = new Uint8Array(analyser.frequencyBinCount);
     master = ctx.createGain(); master.gain.value = .9;
-    master.connect(analyser); analyser.connect(ctx.destination);
+    // volume sits after the analyser, so the scene reacts the same at any volume
+    out = ctx.createGain(); out.gain.value = vol * vol;
+    master.connect(analyser); analyser.connect(out).connect(ctx.destination);
     ctx.createMediaElementSource(audio).connect(master);
   }
 
@@ -142,6 +146,18 @@ export function createPlayer(album, { onTrack, times }) {
   $('clearBtn').onclick = () => document.body.classList.add('clear');
   $('showBtn').onclick = () => document.body.classList.remove('clear');
   $('pos').oninput = e => seek(e.target.value / 1000 * duration());
+  const volEl = $('vol');
+  function setVol(v) {
+    vol = v; volEl.value = Math.round(v * 100); volEl.style.setProperty('--p', Math.round(v * 100) + '%');
+    volEl.setAttribute('aria-valuetext', Math.round(v * 100) + '%');
+    $('volIcon').dataset.level = v === 0 ? 'mute' : v < .5 ? 'low' : 'high';
+    if (out) out.gain.setTargetAtTime(v * v, ctx.currentTime, .03);
+    try { localStorage.setItem('pitstop-volume', String(v)); } catch (e) { }
+  }
+  let lastVol = vol || 1;
+  volEl.oninput = e => setVol(e.target.value / 100);
+  $('muteBtn').onclick = () => { if (vol > 0) { lastVol = vol; setVol(0); } else setVol(lastVol || .8); $('muteBtn').setAttribute('aria-pressed', vol === 0); };
+  setVol(vol);
 
   // preview your own songs before uploading them: drop files on the page
   // (matched to tracks 1–7 in file-name order; nothing leaves the browser)
@@ -197,5 +213,7 @@ export function createPlayer(album, { onTrack, times }) {
     playingAny: () => playing,
     trackKey: () => tracks[cur].key || '',
     loopKey: () => hasFile() ? null : { root: tracks[cur].root % 12, mode: 'minor' },
+    fileUrl: () => src(tracks[cur]),
+    position,
   };
 }

@@ -45,7 +45,7 @@ js/album.js         album title, artist, tracks: edit this
 js/looks.js         the seven times of day
 js/main.js          scene setup, camera, music reactions
 js/player.js        audio player and placeholder music
-js/playalong.js     tap-to-play notes and key detection
+js/playalong.js     tap-to-play song samples and key detection
 js/station.js       the petrol station model and its painted textures
 js/env.js           city skyline, ground, sky and light
 js/paint.js         the gouache filter over the whole frame
@@ -65,7 +65,8 @@ Browsers block the page's JavaScript modules when it's opened straight from disk
 
 ## Controls
 
-- Tap or click the scene to play a note in the current song's key. Left to right climbs the scale, and the top half of the screen is an octave higher. A ripple spreads where you tap.
+- Tap or click the scene to play a tiny slice of the current song (from where it's playing), repitched along its scale. Left to right climbs, the middle is the song's own pitch, and the top half of the screen is an octave higher. A ripple spreads where you tap. Tracks without an audio file play a soft tone instead.
+- The volume slider sits beside the track time; the speaker button mutes. The page remembers the volume.
 - The keys A S D F G H J K also play notes (hold Shift for the higher octave).
 - Drag the scene to look around.
 - Space plays and pauses. Left and right arrows change track.

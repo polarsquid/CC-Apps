@@ -250,7 +250,7 @@ if (S) {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__scene = { ...S, setLook, look };
+  window.__scene = { ...S, setLook, look, along };
 } else {
   // no 3D: still keep the player running
   (function tick() { player.tick(); requestAnimationFrame(tick); })();

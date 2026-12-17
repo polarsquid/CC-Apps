@@ -1,5 +1,5 @@
-// Play along: tap the scene (or press A–K) to play notes in the key of the
-// song that's on. The key comes from the track's `key` in album.js if given,
+// Play along: tap the scene (or press A–K) to play a tiny slice of the song
+// that's on, repitched along its scale. The key comes from the track's `key` in album.js if given,
 // otherwise it's worked out by listening to the music as it plays.
 // Notes follow the song's loudness and brightness and share an echo and room.
 
@@ -35,6 +35,26 @@ export function createPlayAlong(player, { onNote, onKey }) {
   let ctx, bus, chroma, freq, time, verb, echo, echoFb;
   const acc = new Float32Array(12);
   let heard = 0, detected = null, detectedScore = -1, lastT = 0, sinceCheck = 0, level = 0, bright = .5;
+
+  // the current song, decoded, so taps can play slices of it
+  let sample = { url: '', buffer: null, loading: null };
+  function loadSample(url) {
+    if (!url || sample.url === url) return sample.loading;
+    sample = { url, buffer: null, loading: null };
+    const mine = sample;
+    const dec = ctx || new OfflineAudioContext(2, 44100, 44100);
+    mine.loading = fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(b => dec.decodeAudioData(b))
+      .then(buf => { if (sample === mine) { mine.buffer = buf; mine.energy = envelope(buf); } })
+      .catch(() => { });
+    return mine.loading;
+  }
+  // a coarse loudness curve (20 ms steps) used to start each slice on a hit
+  function envelope(buf) {
+    const d = buf.getChannelData(0), hop = Math.round(buf.sampleRate * .02), n = Math.floor(d.length / hop), e = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = i * hop, k = j + hop; j < k; j += 4) s += d[j] * d[j]; e[i] = s; }
+    return { e, hop: .02 };
+  }
 
   function ensure() {
     const g = player.graph();               // creates the AudioContext on first use (inside a click)
@@ -121,24 +141,50 @@ export function createPlayAlong(player, { onNote, onKey }) {
     [c, m, b].forEach(o => { o.start(t); o.stop(t + 2.5); });
   }
 
-  // nx, ny in 0–1 across the screen: left→right climbs the scale, the top half is an octave up
+  // play one slice of the song at `rate`, starting on the nearest hit before the playhead
+  function grain(rate, t, v, out) {
+    const buf = sample.buffer, { e, hop } = sample.energy;
+    const pos = Math.max(0, Math.min(buf.duration - .6, player.position()));
+    let best = Math.floor(pos / hop), bestRise = -1;
+    for (let i = Math.max(1, Math.floor((pos - .8) / hop)); i < Math.min(e.length - 1, (pos + .15) / hop); i++) {
+      const rise = e[i] - e[i - 1];
+      if (rise > bestRise) { bestRise = rise; best = i; }
+    }
+    const start = Math.max(0, best * hop - .01), len = .42;          // seconds of the song
+    const dur = len / rate;                                          // seconds once repitched
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .006);
+    g.gain.setValueAtTime(v, t + dur * .55); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(g).connect(out);
+    src.start(t, start); src.stop(t + dur + .02);
+  }
+
+  // nx, ny in 0–1 across the screen: left→right climbs the scale (the middle is
+  // the song's own pitch), the top half is an octave up
   function play(nx, ny) {
     ensure();
     player.poke();
     const k = currentKey(), scale = PENTA[k.mode];
     const steps = 8, i = Math.max(0, Math.min(steps - 1, Math.floor(nx * steps)));
-    const oct = ny < .45 ? 1 : 0;
-    const deg = i + oct * 5;
-    const midi = 57 + k.root + scale[deg % 5] + 12 * Math.floor(deg / 5) - (k.root > 6 ? 12 : 0);
-    const f = 440 * 2 ** ((midi - 69) / 12);
+    const deg = i - 3 + (ny < .45 ? 5 : 0);                          // -3 … +9 scale steps
+    const semis = scale[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5);
     const t = ctx.currentTime + .005;
-    // sit inside the mix: louder songs → firmer notes; darker songs → darker notes
-    const v = player.playingAny() ? Math.max(.22, Math.min(.75, .2 + level * 3)) : .5;
-    const tone = ctx.createBiquadFilter(); tone.type = 'lowpass';
-    tone.frequency.value = player.playingFile() ? 1200 + bright * 7000 : 6000;
-    tone.connect(bus);
-    voice(f, t, v, tone);
-    onNote({ nx, ny, deg, midi });
+    const url = player.fileUrl();
+    if (url) loadSample(url);
+    if (url && sample.url === url && sample.buffer) {
+      const v = player.playingAny() ? .85 : .7;
+      grain(2 ** (semis / 12), t, v, bus);
+    } else {
+      // no song to sample yet (placeholder track, or still loading): a soft tone in key
+      const midi = 57 + k.root + semis + 12 - (k.root > 6 ? 12 : 0);
+      const v = player.playingAny() ? Math.max(.22, Math.min(.75, .2 + level * 3)) : .5;
+      const tone = ctx.createBiquadFilter(); tone.type = 'lowpass';
+      tone.frequency.value = player.playingFile() ? 1200 + bright * 7000 : 6000;
+      tone.connect(bus);
+      voice(440 * 2 ** ((midi - 69) / 12), t, v, tone);
+    }
+    onNote({ nx, ny, deg });
   }
 
   addEventListener('keydown', e => {
@@ -148,6 +194,6 @@ export function createPlayAlong(player, { onNote, onKey }) {
     play((i + .5) / KEYS_ROW.length, e.shiftKey ? .2 : .7);
   });
 
-  const announce = () => { ensure(); onKey(keyName(currentKey()), source()); };   // called when playback starts
-  return { play, listen, resetForTrack, announce };
+  const announce = () => { ensure(); loadSample(player.fileUrl()); onKey(keyName(currentKey()), source()); };   // called when playback starts
+  return { play, listen, resetForTrack, announce, sampleReady: () => !!sample.buffer };
 }
