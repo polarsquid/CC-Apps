@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pitstop</title>
+<meta name="claude:search" content="Pitstop: the landing page for the album Dyslexia by Julie David, set at an old, run-down petrol station in a crumbling city, painted in a mid-century gouache illustration style and built as a 3D scene. Each of the seven tracks is a different time of day, from 4am dawn through midday and sunset to midnight moonlight, with the neon sign, shop lights and window glow changing to match. Visitors play the album, drag to look around, and watch the scene react to the music. It resembles an interactive album microsite or music visualiser.">
+<meta name="description" content="Dyslexia by Julie David: an album in seven hours at an old petrol station.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&family=Josefin+Sans:wght@400;700&family=Righteous&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head>
+<body data-ui="light">
+
+<div id="stage">
+<canvas id="gl" role="img" aria-label="A painted 3D scene of an old, run-down petrol station in a crumbling city: a red canopy with a missing letter in its MERIDIAN sign, two faded pumps on cracked asphalt and a small shop with an Ice Cold Drinks window. The light changes with each track, from dawn to midnight. Drag to look around."></canvas>
+<p class="loading">Painting the station…</p>
+<p class="nogl" id="noGL" hidden>This browser can't show the 3D scene, but the music still plays.</p>
+</div>
+
+<header class="ui">
+<h1 id="albumTitle">Dyslexia</h1>
+<p class="by" id="artist">Julie David</p>
+<p class="note" id="note"></p>
+<nav class="links" id="links" aria-label="Listen elsewhere"></nav>
+</header>
+
+<section class="player ui" aria-label="Player">
+<div class="transport">
+<button class="btn" id="prev" aria-label="Previous track"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+<button class="btn play" id="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor" id="playIcon" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+<button class="btn" id="next" aria-label="Next track"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+</div>
+<div class="now"><b id="trackNo">Track 1 of 7</b><span id="trackName"></span></div>
+<div class="tools">
+<button class="btn" id="listBtn" aria-label="Show tracklist" aria-expanded="false" aria-controls="tracks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+<button class="btn" id="clearBtn" aria-label="Hide the interface"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+</div>
+<div class="seek"><span id="cur">0:00</span><input type="range" id="pos" min="0" max="1000" value="0" aria-label="Position in track"><span id="dur">0:00</span></div>
+<p class="status" id="status"></p>
+</section>
+
+<nav class="tracks ui" id="tracks" aria-label="Tracklist" hidden><ol id="list"></ol></nav>
+<div class="drop" aria-hidden="true">Drop songs to preview them here</div>
+<button class="show" id="showBtn">Show interface</button>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
