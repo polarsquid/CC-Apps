@@ -6,6 +6,8 @@
 //    MP3 is the safest format for every browser. If a file is missing,
 //    the page plays a placeholder loop for that track instead.
 //  • length is shown in the tracklist until the audio file has loaded.
+//  • key (optional), e.g. key: 'E minor', sets the key for tap-to-play notes;
+//    without it the page listens to the song and works it out.
 //  • Track order sets the time of day: track 1 is 4am, track 7 midnight
 //    (see js/looks.js to adjust the lighting of each one).
 //  • links: optional buttons under the title, e.g. Spotify, Bandcamp.

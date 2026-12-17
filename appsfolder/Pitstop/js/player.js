@@ -9,15 +9,15 @@ const DEMO_DEFAULT = 96;
 
 export function createPlayer(album, { onTrack, times }) {
   const secs = s => { const m = /^(\d+):(\d\d)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : 0; };
-  const tracks = album.tracks.map((t, i) => ({ ...t, key: KEYS[i % KEYS.length], missing: !t.file, dur: 0, len: secs(t.length) }));
+  const tracks = album.tracks.map((t, i) => ({ ...t, root: KEYS[i % KEYS.length], missing: !t.file, dur: 0, len: secs(t.length) }));
   const audio = new Audio(); audio.preload = 'metadata';
   let cur = 0, ctx, analyser, data, master, playing = false, demo = null, demoStart = 0, pausedAt = 0;
-  let bass = 0, mid = 0, tre = 0, peak = 0, kick = 0;
+  let bass = 0, mid = 0, tre = 0, peak = 0, kick = 0, poked = -1e9;
 
   // find out which audio files exist (quietly; missing ones use the placeholder)
   tracks.forEach(t => {
     if (!t.file) return;
-    fetch(t.file, { method: 'HEAD' }).then(r => { t.missing = !r.ok; if (t === tracks[cur]) status(); }).catch(() => { t.missing = true; if (t === tracks[cur]) status(); });
+    fetch(t.file, { method: 'HEAD' }).then(r => { const n = +r.headers.get('content-length'); t.missing = !r.ok; t.broken = r.ok && n > 0 && n < 2000; if (t.broken) t.missing = true; if (t === tracks[cur]) status(); }).catch(() => { t.missing = true; if (t === tracks[cur]) status(); });
   });
 
   const demoLen = () => tracks[cur].len || DEMO_DEFAULT;
@@ -28,7 +28,7 @@ export function createPlayer(album, { onTrack, times }) {
 
   function status() {
     const t = tracks[cur];
-    $('status').textContent = src(t) ? '' : 'No audio file for this track yet, so a placeholder loop plays.';
+    $('status').textContent = src(t) ? '' : t.broken ? `This track's audio file is empty or damaged (${t.file}), so a placeholder loop plays.` : 'No audio file for this track yet, so a placeholder loop plays.';
   }
   function renderList() {
     $('list').innerHTML = tracks.map((t, i) => `<li><button data-i="${i}" aria-current="${i === cur}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="t">${esc(t.title)}<small>${esc(times[i] || '')}</small></span><span class="d">${t.dur ? fmt(t.dur) : t.len ? fmt(t.len) : ''}</span></button></li>`).join('');
@@ -55,7 +55,7 @@ export function createPlayer(album, { onTrack, times }) {
   // placeholder music: a slow, dusty loop so the scene has something to react to
   function startDemo(offset = 0) {
     stopDemo();
-    const k = tracks[cur].key, beat = 60 / (78 + cur * 3), t0 = ctx.currentTime + .05;
+    const k = tracks[cur].root, beat = 60 / (78 + cur * 3), t0 = ctx.currentTime + .05;
     demoStart = t0 - offset;
     const bus = ctx.createGain(); bus.gain.value = .55;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
@@ -106,9 +106,9 @@ export function createPlayer(album, { onTrack, times }) {
       const s = src(t);
       if (!audio.src.endsWith(s.replace(/^\.\//, ''))) audio.src = s;
       try { await audio.play(); }
-      catch (e) { if (e.name === 'NotAllowedError') return; t.missing = true; status(); startDemo(0); }
+      catch (e) { if (e.name === 'NotAllowedError') return; t.missing = true; t.broken = true; status(); startDemo(0); }
     } else startDemo(pausedAt);
-    playing = true; setPlayIcon();
+    playing = true; setPlayIcon(); onTrack(cur, 'play');
   }
   function pause() {
     if (hasFile()) audio.pause(); else { pausedAt = position(); stopDemo(); }
@@ -174,10 +174,11 @@ export function createPlayer(album, { onTrack, times }) {
   const band = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += data[i]; return s / (b - a) / 255; };
   function levels() {
     let B = 0, M = 0, T = 0;
-    if (analyser && playing) { analyser.getByteFrequencyData(data); B = band(1, 6); M = band(8, 48); T = band(60, 160); }
+    const active = playing || performance.now() - poked < 2500;   // tapped notes wake the scene too
+    if (analyser && active) { analyser.getByteFrequencyData(data); B = band(1, 6); M = band(8, 48); T = band(60, 160); }
     bass += (B - bass) * .35; mid += (M - mid) * .2; tre += (T - tre) * .3;
     kick = Math.max(0, B - peak * .92); peak = Math.max(B, peak * .97);
-    return { bass, mid, tre, kick, playing };
+    return { bass, mid, tre, kick, playing: active };
   }
   function tick() {
     const d = duration(), p = Math.min(d, position());
@@ -188,5 +189,13 @@ export function createPlayer(album, { onTrack, times }) {
   }
 
   renderNow(); setPlayIcon();
-  return { levels, tick, go, get cur() { return cur; } };
+  return {
+    levels, tick, go, get cur() { return cur; },
+    graph() { initAudio(); return { ctx, master, analyser }; },
+    poke() { poked = performance.now(); },
+    playingFile: () => playing && hasFile(),
+    playingAny: () => playing,
+    trackKey: () => tracks[cur].key || '',
+    loopKey: () => hasFile() ? null : { root: tracks[cur].root % 12, mode: 'minor' },
+  };
 }
